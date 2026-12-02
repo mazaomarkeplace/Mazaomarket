@@ -110,7 +110,7 @@ export default function BankInformationPanel({ onNotice }: { onNotice: (message:
   return <section className="bank-information-panel">
     <div className="dialog-kicker">SELLER PAYOUT DETAILS</div>
     <h2 id="dialog-title">Bank Information</h2>
-    <p className="dialog-copy">This bank account will be used to receive payments from your sales on Madini Market. Please ensure all details are accurate and belong to you.</p>
+    <p className="dialog-copy">This bank account will be used to receive payments from your sales on Mazaomarket. Please ensure all details are accurate and belong to you.</p>
     {loading ? <p className="admin-empty">Loading your bank information…</p> : loadError ? <div className="user-bank-information-error"><p>{loadError}</p><button className="button button-outline" type="button" onClick={() => {
       setLoading(true);
       void load().catch((error: unknown) => {

@@ -13,8 +13,8 @@ const displayFont = Playfair_Display({
 });
 
 export const metadata: Metadata = {
-  title: "Madinimarket | The mineral marketplace",
-  description: "A direct market for buying and selling minerals.",
+  title: "Mazaomarket | Agricultural produce marketplace",
+  description: "A direct marketplace for buying and selling agricultural produce.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

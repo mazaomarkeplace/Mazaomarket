@@ -107,7 +107,7 @@ export async function GET(request: Request) {
       let signedCertificateUrl: string | null = null;
       if (certificatePath) {
         const { data: signed, error } = await admin.storage.from("private-offer-certificates").createSignedUrl(certificatePath, 3600);
-        if (error || !signed?.signedUrl) throw error ?? new Error("Could not sign the private mineral certificate.");
+        if (error || !signed?.signedUrl) throw error ?? new Error("Could not sign the private produce quality certificate.");
         signedCertificateUrl = signed.signedUrl;
       }
       return {
@@ -137,7 +137,7 @@ export async function GET(request: Request) {
       ).map(({ buyer_id: buyerId, seller_id: sellerId, ...thread }) => ({
         ...thread,
         side: buyerId === accountId ? "buyer" : "seller",
-        seller_username: usernameById.get(sellerId) ?? "Madinimarket seller",
+        seller_username: usernameById.get(sellerId) ?? "Mazaomarket seller",
         request: requestById.get(thread.request_id) ?? null,
         offers: safeOffersByThread.get(thread.id) ?? [],
       })),
@@ -226,7 +226,7 @@ export async function POST(request: Request) {
         ? null
         : text(body.threadId, 36);
       if (body.availabilityConfirmed !== true) {
-        return NextResponse.json({ error: "Confirm that the mineral is available before sending this offer." }, { status: 400 });
+        return NextResponse.json({ error: "Confirm that the product is available before sending this offer." }, { status: 400 });
       }
       if (!Number.isSafeInteger(requestId) || requestId < 1 || (threadId !== null && !uuidPattern.test(threadId))) {
         return NextResponse.json({ error: "Choose a valid buyer request." }, { status: 400 });
@@ -250,12 +250,12 @@ export async function POST(request: Request) {
       if (!Number.isSafeInteger(requestId) || requestId < 1 || (threadId !== null && !uuidPattern.test(threadId))
         || weight === null || sellerAmount === null || !imageMatch || imageMatch[1].length > 7_000_000
         || ((body.listingType === "batch") && (smallest === null || largest === null))) {
-        return NextResponse.json({ error: "Enter valid mineral details and price, and attach a mineral photo." }, { status: 400 });
+        return NextResponse.json({ error: "Enter valid product details and price, and attach a product photo." }, { status: 400 });
       }
       const imageBytes = Buffer.from(imageMatch[1], "base64");
       if (imageBytes.length < 3 || imageBytes.length > 5 * 1024 * 1024 ||
         imageBytes[0] !== 0xff || imageBytes[1] !== 0xd8 || imageBytes[2] !== 0xff) {
-        return NextResponse.json({ error: "Choose a mineral photo smaller than 5 MB." }, { status: 400 });
+        return NextResponse.json({ error: "Choose a product photo smaller than 5 MB." }, { status: 400 });
       }
       const certificateData = typeof body.certificateData === "object" && body.certificateData !== null
         ? body.certificateData as Record<string, unknown> : null;
@@ -267,11 +267,11 @@ export async function POST(request: Request) {
         const certificateRaw = typeof certificateData.data === "string" ? certificateData.data : "";
         const certificateMatch = /^data:(application\/pdf|image\/jpeg|image\/png);base64,([A-Za-z\d+/=]+)$/.exec(certificateRaw);
         if (!certificateMatch || !["application/pdf", "image/jpeg", "image/png"].includes(certificateType) || certificateType !== certificateMatch[1]) {
-          return NextResponse.json({ error: "Choose a valid PDF, JPG, or PNG mineral certificate." }, { status: 400 });
+          return NextResponse.json({ error: "Choose a valid PDF, JPG, or PNG produce quality certificate." }, { status: 400 });
         }
         const certificateBytes = Buffer.from(certificateMatch[2], "base64");
         if (certificateBytes.length < 1 || certificateBytes.length > 10 * 1024 * 1024) {
-          return NextResponse.json({ error: "Choose a mineral certificate smaller than 10 MB." }, { status: 400 });
+          return NextResponse.json({ error: "Choose a produce quality certificate smaller than 10 MB." }, { status: 400 });
         }
         certificateFileName = text(certificateData.name, 180);
         certificateContentType = certificateType;
@@ -310,9 +310,9 @@ export async function POST(request: Request) {
         p_smallest_stone_weight: smallest,
         p_largest_stone_weight: largest,
         p_stone_weight_unit: text(body.stoneWeightUnit, 20) || null,
-        p_color: text(body.color, 100),
-        p_shape: text(body.shape, 20),
-        p_quality: text(body.quality, 200),
+        p_color: text(body.color, 100) || "Not specified",
+        p_shape: "Uncut",
+        p_quality: text(body.quality, 200) || "Not specified",
         p_image_path: imagePath,
         p_country: text(body.country, 100),
         p_region: text(body.region, 100),
@@ -411,7 +411,7 @@ export async function POST(request: Request) {
       const largest = body.largestStoneWeight === "" || body.largestStoneWeight === null || body.largestStoneWeight === undefined
         ? null : numeric(body.largestStoneWeight);
       if (weight === null || (body.listingType === "batch" && (smallest === null || largest === null))) {
-        return NextResponse.json({ error: "Enter valid final mineral details." }, { status: 400 });
+        return NextResponse.json({ error: "Enter valid final product details." }, { status: 400 });
       }
       const { error } = await admin.rpc("confirm_marketplace_private_offer", {
         p_seller_id: accountId,

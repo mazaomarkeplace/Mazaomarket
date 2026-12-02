@@ -102,7 +102,7 @@ function formatMoney(amount: number, currency: LedgerReportTotals["currency"]) {
 
 export function downloadLedgerExcel(entries: LedgerReportEntry[], totals: LedgerReportTotals[]) {
   const ledgerRows: SpreadsheetCell[][] = [
-    ["Submitted", "Seller", "Mineral", "Listing type", "Status", "Seller price", "Fee rate (%)", "Fee amount", "Market price", "Currency", "Listing ID"],
+    ["Submitted", "Seller", "Product", "Listing type", "Status", "Seller price", "Fee rate (%)", "Fee amount", "Market price", "Currency", "Listing ID"],
     ...entries.map((entry) => [
       new Date(entry.created_at).toLocaleString(),
       entry.seller_name,
@@ -141,7 +141,7 @@ export function downloadLedgerPdf(entries: LedgerReportEntry[], totals: LedgerRe
   const pageHeight = pdf.internal.pageSize.getHeight();
   const margin = 28;
   const columnWidths = [95, 115, 130, 65, 115, 115, 150];
-  const headers = ["Submitted", "Seller", "Mineral", "Status", "Seller price", "Fee added", "Total market price"];
+  const headers = ["Submitted", "Seller", "Product", "Status", "Seller price", "Fee added", "Total market price"];
   let pageNumber = 1;
   let y = margin;
 

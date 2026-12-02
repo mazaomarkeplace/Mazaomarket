@@ -93,8 +93,8 @@ export default function StaffTaskClaim({
       {claim?.mine
         ? <><span>You are handling this task</span><button className="button button-outline" type="button" disabled={busy} onClick={() => void update("release")}>{busy ? "Updating…" : "Release task"}</button></>
         : claim
-          ? <><span>Being handled by {claim.fullName}</span><button className="button button-outline" type="button" disabled={busy} onClick={() => void update("claim")}>{busy ? "Checking…" : "Try claim"}</button></>
-          : <button className="button button-outline" type="button" disabled={busy} onClick={() => void update("claim")}>{busy ? "Claiming…" : "Claim task"}</button>}
+          ? <><span>Being handled by {claim.fullName}</span><button className="button button-dark" type="button" disabled={busy} onClick={() => void update("claim")}>{busy ? "Checking…" : "Try claim"}</button></>
+          : <button className="button button-dark" type="button" disabled={busy} onClick={() => void update("claim")}>{busy ? "Claiming…" : "Claim task"}</button>}
     </div>
     {children({ canAct: Boolean(claim?.mine) && !busy })}
   </>;

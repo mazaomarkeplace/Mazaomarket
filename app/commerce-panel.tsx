@@ -1,11 +1,198 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { FormEvent, KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import Image from "next/image";
 import PrivateOfferForm from "./private-offer-form";
 import { fetchWithWebsiteSession } from "@/lib/client-website-session";
 import { getSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase";
+
+function CommerceDialogScrollIndicator() {
+  const indicatorRef = useRef<HTMLDivElement>(null);
+  const scrollRootRef = useRef<HTMLElement | null>(null);
+
+  const updateScrollIndicator = useCallback(() => {
+    const scrollRoot = scrollRootRef.current;
+    const track = indicatorRef.current;
+    const thumb = track?.querySelector<HTMLElement>(".commerce-dialog-scrollbar-thumb");
+    if (!scrollRoot || !track || !thumb) return;
+
+    const scrollRange = scrollRoot.scrollHeight - scrollRoot.clientHeight;
+    const trackHeight = track.clientHeight;
+    const canScroll = scrollRange > 1 && trackHeight > 0;
+    track.dataset.visible = String(canScroll);
+    track.setAttribute("aria-valuemax", String(Math.ceil(scrollRange)));
+    track.setAttribute("aria-valuenow", String(Math.round(scrollRoot.scrollTop)));
+    if (!canScroll) return;
+
+    const thumbHeight = Math.min(trackHeight, Math.max(44, trackHeight * scrollRoot.clientHeight / scrollRoot.scrollHeight));
+    const thumbTravel = trackHeight - thumbHeight;
+    thumb.style.height = `${thumbHeight}px`;
+    thumb.style.transform = `translateY(${scrollRoot.scrollTop / scrollRange * thumbTravel}px)`;
+  }, []);
+
+  useEffect(() => {
+    const indicator = indicatorRef.current;
+    const scrollRoot = indicator?.closest<HTMLElement>(".dialog-panel");
+    const content = scrollRoot?.querySelector(".commerce-panel");
+    if (!indicator || !scrollRoot || !content) return;
+
+    scrollRootRef.current = scrollRoot;
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(updateScrollIndicator);
+    observer?.observe(scrollRoot);
+    observer?.observe(content);
+    scrollRoot.addEventListener("scroll", updateScrollIndicator);
+    scrollRoot.addEventListener("load", updateScrollIndicator, true);
+    window.addEventListener("resize", updateScrollIndicator);
+    updateScrollIndicator();
+    return () => {
+      observer?.disconnect();
+      scrollRoot.removeEventListener("scroll", updateScrollIndicator);
+      scrollRoot.removeEventListener("load", updateScrollIndicator, true);
+      window.removeEventListener("resize", updateScrollIndicator);
+      scrollRootRef.current = null;
+    };
+  }, [updateScrollIndicator]);
+
+  const scrollToPointer = (clientY: number) => {
+    const scrollRoot = scrollRootRef.current;
+    const track = indicatorRef.current;
+    const thumb = track?.querySelector<HTMLElement>(".commerce-dialog-scrollbar-thumb");
+    if (!scrollRoot || !track || !thumb) return;
+
+    const scrollRange = scrollRoot.scrollHeight - scrollRoot.clientHeight;
+    const trackRect = track.getBoundingClientRect();
+    const thumbTravel = trackRect.height - thumb.offsetHeight;
+    if (scrollRange <= 0 || thumbTravel <= 0) return;
+
+    const position = Math.min(1, Math.max(0, (clientY - trackRect.top - thumb.offsetHeight / 2) / thumbTravel));
+    scrollRoot.scrollTop = position * scrollRange;
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const scrollRoot = scrollRootRef.current;
+    if (!scrollRoot) return;
+
+    const step = Math.max(40, scrollRoot.clientHeight * 0.1);
+    switch (event.key) {
+      case "ArrowDown":
+        scrollRoot.scrollTop += step;
+        break;
+      case "ArrowUp":
+        scrollRoot.scrollTop -= step;
+        break;
+      case "PageDown":
+        scrollRoot.scrollTop += scrollRoot.clientHeight * 0.9;
+        break;
+      case "PageUp":
+        scrollRoot.scrollTop -= scrollRoot.clientHeight * 0.9;
+        break;
+      case "Home":
+        scrollRoot.scrollTop = 0;
+        break;
+      case "End":
+        scrollRoot.scrollTop = scrollRoot.scrollHeight;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    updateScrollIndicator();
+  };
+
+  return <div
+    className="commerce-dialog-scrollbar"
+    ref={indicatorRef}
+    role="scrollbar"
+    aria-label="Orders and Cart panel scroll"
+    aria-controls="commerce-dialog-scroll-region"
+    aria-orientation="vertical"
+    aria-valuemin={0}
+    aria-valuemax={100}
+    aria-valuenow={0}
+    data-visible="false"
+    tabIndex={0}
+    onKeyDown={handleKeyDown}
+    onPointerDown={(event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      scrollToPointer(event.clientY);
+    }}
+    onPointerMove={(event) => {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) scrollToPointer(event.clientY);
+    }}
+    onPointerUp={(event) => {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    }}
+    onPointerCancel={(event) => {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    }}
+  >
+    <div className="commerce-dialog-scrollbar-thumb" aria-hidden="true" />
+  </div>;
+}
+
+function PrivateOfferScrollPanel({ children }: { children: ReactNode }) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const trackRef = useRef<HTMLDivElement>(null);
+  const thumbRef = useRef<HTMLDivElement>(null);
+
+  const updateScrollIndicator = useCallback(() => {
+    const viewport = scrollRef.current;
+    const track = trackRef.current;
+    const thumb = thumbRef.current;
+    if (!viewport || !track || !thumb) return;
+
+    const scrollRange = viewport.scrollHeight - viewport.clientHeight;
+    const trackHeight = track.clientHeight;
+    const canScroll = scrollRange > 1 && trackHeight > 0;
+    track.dataset.visible = String(canScroll);
+    if (!canScroll) return;
+
+    const thumbHeight = Math.min(trackHeight, Math.max(24, trackHeight * viewport.clientHeight / viewport.scrollHeight));
+    const thumbTravel = trackHeight - thumbHeight;
+    thumb.style.height = `${thumbHeight}px`;
+    thumb.style.transform = `translateY(${viewport.scrollTop / scrollRange * thumbTravel}px)`;
+  }, []);
+
+  useEffect(() => {
+    const viewport = scrollRef.current;
+    const content = viewport?.firstElementChild;
+    if (!viewport || !content) return;
+
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(updateScrollIndicator);
+    observer?.observe(viewport);
+    observer?.observe(content);
+    viewport.addEventListener("load", updateScrollIndicator, true);
+    window.addEventListener("resize", updateScrollIndicator);
+    updateScrollIndicator();
+    return () => {
+      observer?.disconnect();
+      viewport.removeEventListener("load", updateScrollIndicator, true);
+      window.removeEventListener("resize", updateScrollIndicator);
+    };
+  }, [updateScrollIndicator]);
+
+  return <div className="commerce-private-offer">
+    <div className="commerce-private-offer-scroll-shell">
+      <div
+        className="commerce-private-offer-scroll"
+        ref={scrollRef}
+        onScroll={updateScrollIndicator}
+        role="region"
+        aria-label="Offer details"
+        tabIndex={0}
+      >
+        <div className="commerce-private-offer-content">{children}</div>
+      </div>
+      <div className="commerce-private-scroll-track" ref={trackRef} data-visible="false" aria-hidden="true">
+        <div className="commerce-private-scroll-thumb" ref={thumbRef} />
+      </div>
+    </div>
+  </div>;
+}
 
 type Currency = "TZS" | "USD";
 type CartListing = {
@@ -169,6 +356,14 @@ function amount(value: number | string, currency: Currency) {
   return `${currency === "TZS" ? "TSh" : "$"} ${formatted}`;
 }
 
+function produceDetails(variety: string | null | undefined, grade: string | null | undefined) {
+  const details = [
+    variety && `Variety: ${variety}`,
+    grade && grade !== "Not specified" && `Grade: ${grade}`,
+  ].filter(Boolean);
+  return details.join(" · ") || "No variety or grade specified";
+}
+
 function statusLabel(status: string) {
   return status.replaceAll("_", " ");
 }
@@ -190,7 +385,7 @@ function buyerOrderStatusLabel(order: BuyerOrder) {
 
 function privateOfferStatusLabel(status: string, side: "buyer" | "seller", closeReason?: string | null, threadState?: string) {
   if (status === "pending") return side === "buyer" ? "New offer · review needed" : "Waiting for buyer response";
-  if (status === "accepted") return side === "buyer" ? "Seller finalizing mineral details" : "Your confirmation is needed";
+  if (status === "accepted") return side === "buyer" ? "Seller finalizing product details" : "Your confirmation is needed";
   if (status === "declined") return side === "buyer" ? "You declined this offer" : "Buyer declined your offer";
   if (status === "awaiting_buyer_checkout") return side === "buyer" ? "Accepted · checkout required" : "Buyer accepted · checkout pending";
   if (status === "ordered") return "Order placed · see My orders";
@@ -431,14 +626,14 @@ export default function CommercePanel({ onNotice, onCounters }: {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "The request could not be completed.");
       if (result.warning) onNotice(result.warning);
-      if (action === "relist_unavailable") onNotice("You confirmed the mineral is in stock and relisted it on the market.");
+      if (action === "relist_unavailable") onNotice("You confirmed the product is in stock and relisted it on the market.");
       if (action === "hide_order_history") {
-        onNotice(`Removed this entry from your ${values.side === "buyer" ? "buying" : "selling"} order history. Transaction records remain available to Madinimarket.`);
+        onNotice(`Removed this entry from your ${values.side === "buyer" ? "buying" : "selling"} order history. Transaction records remain available to Mazaomarket.`);
       }
       if (action === "clear_order_history") {
-        onNotice(`Cleared ${result.hiddenCount} entries from your ${values.side === "buyer" ? "buying" : "selling"} order history. Transaction records remain available to Madinimarket.`);
+        onNotice(`Cleared ${result.hiddenCount} entries from your ${values.side === "buyer" ? "buying" : "selling"} order history. Transaction records remain available to Mazaomarket.`);
       }
-      if (action === "delete_expired_order") onNotice("The expired order was removed from your history. Transaction records remain available to Madinimarket.");
+      if (action === "delete_expired_order") onNotice("The expired order was removed from your history. Transaction records remain available to Mazaomarket.");
       await refresh();
       return result;
     } catch (error) {
@@ -475,6 +670,7 @@ export default function CommercePanel({ onNotice, onCounters }: {
 
   const performPrivateOffer = async (key: string, values: Record<string, unknown>) => {
     setBusy(key);
+    let actionSucceeded = false;
     try {
       const response = await fetchWithWebsiteSession("/api/marketplace-offers", {
         method: "POST",
@@ -483,6 +679,7 @@ export default function CommercePanel({ onNotice, onCounters }: {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "The private offer action could not be completed.");
+      actionSucceeded = true;
       await refresh();
       if (values.action === "checkout_offer" && result.order?.control_number) {
         setSelectedPrivateThreadId(null);
@@ -498,14 +695,14 @@ export default function CommercePanel({ onNotice, onCounters }: {
           const checkoutDeadline = result.checkout_deadline
             ? new Date(result.checkout_deadline).toLocaleString("en-GB", { timeZone: "Africa/Dar_es_Salaam" })
             : "the deadline shown in your private offer";
-          onNotice(`Offer accepted. Complete checkout by ${checkoutDeadline} Tanzania time. The mineral is reserved for you during this 30-minute window.`);
+          onNotice(`Offer accepted. Complete checkout by ${checkoutDeadline} Tanzania time. The product is reserved for you during this 30-minute window.`);
         } else {
           onNotice("Offer declined. The seller may send a revised offer if attempts remain.");
         }
       } else if (values.action === "cancel_offer_acceptance") {
         onNotice("Checkout cancelled. Your buyer request is available for new offers again.");
       } else if (values.action === "confirm_offer") {
-        onNotice("Mineral details confirmed and sent to the buyer for checkout.");
+        onNotice("Product details confirmed and sent to the buyer for checkout.");
       } else if (values.action === "close_offer_thread") {
         onNotice("Private offer closed. No more offers or revised attempts can be sent.");
       } else if (values.action === "delete_closed_offer_thread") {
@@ -515,8 +712,10 @@ export default function CommercePanel({ onNotice, onCounters }: {
       } else {
         onNotice("Private offer sent. The buyer can review it in their account.");
       }
+      return true;
     } catch (error) {
       onNotice(error instanceof Error ? error.message : "The private offer action could not be completed.");
+      return actionSucceeded;
     } finally {
       setBusy("");
     }
@@ -615,6 +814,13 @@ export default function CommercePanel({ onNotice, onCounters }: {
   const visibleBuyerPrivateThreads = filteredPrivateThreads.filter((thread) => thread.side === "buyer");
   const visibleSellerPrivateThreads = filteredPrivateThreads.filter((thread) => thread.side === "seller");
   const selectedPrivateThread = data.privateOffers.threads.find((thread) => thread.id === selectedPrivateThreadId) ?? null;
+  const selectedCheckoutOffer = selectedPrivateThread?.offers[selectedPrivateThread.offers.length - 1] ?? null;
+  const checkoutOfferKey = selectedCheckoutOffer ? `checkout-offer-${selectedCheckoutOffer.id}` : "";
+  const cancelAcceptanceKey = selectedCheckoutOffer ? `cancel-acceptance-${selectedCheckoutOffer.id}` : "";
+  const checkoutBusy = checkoutOfferKey !== "" && busy === checkoutOfferKey;
+  const cancelAcceptanceBusy = cancelAcceptanceKey !== "" && busy === cancelAcceptanceKey;
+  const acceptOfferKey = acceptOffer ? `offer-${acceptOffer.id}` : "";
+  const acceptOfferBusy = acceptOfferKey !== "" && busy === acceptOfferKey;
   const buyerActivePageCount = Math.max(1, Math.ceil(filteredActiveBuyerOrders.length / orderPageSize));
   const buyerHistoryPageCount = Math.max(1, Math.ceil(filteredBuyerHistory.length / orderPageSize));
   const sellerActivePageCount = Math.max(1, Math.ceil(filteredActiveSellerItems.length / orderPageSize));
@@ -661,7 +867,7 @@ export default function CommercePanel({ onNotice, onCounters }: {
     <div className="commerce-order-details">
     <p>{amount(order.total_amount, order.currency)}{order.payment_deadline && order.payment_status === "awaiting_payment" ? ` · Pay by ${new Date(order.payment_deadline).toLocaleString()}` : ""}</p>
     {history && <button className="button button-outline commerce-history-entry-delete" type="button" disabled={busy !== ""} onClick={() => {
-      if (window.confirm(`Remove order ${order.control_number} from your buying history? It will remain in Madinimarket records.`)) {
+      if (window.confirm(`Remove order ${order.control_number} from your buying history? It will remain in Mazaomarket records.`)) {
         void perform(`hide-buyer-history-${order.id}`, "hide_order_history", { side: "buyer", entryId: order.id });
       }
     }}>{busy === `hide-buyer-history-${order.id}` ? "Removing…" : "Delete from history"}</button>}
@@ -679,7 +885,7 @@ export default function CommercePanel({ onNotice, onCounters }: {
             <strong>General instructions</strong><p>{data.paymentInstructions}</p>
           </div>}
         </div>
-        : <p>Payment methods are not configured. Contact Madinimarket support before sending money.</p>}
+        : <p>Payment methods are not configured. Contact Mazaomarket support before sending money.</p>}
       <label className="field-label">Payment transaction reference<input className="text-input" name="reference" required minLength={3} maxLength={120} value={paymentReferences[order.id] ?? ""} onChange={(event) => setPaymentReferences((current) => ({ ...current, [order.id]: event.target.value }))} /></label>
       <label className="field-label">Optional note<input className="text-input" name="note" maxLength={500} value={paymentNotes[order.id] ?? ""} onChange={(event) => setPaymentNotes((current) => ({ ...current, [order.id]: event.target.value }))} /></label>
       <label className="field-label">Payment receipt (PDF, JPEG, PNG · max 10 MB)<input className="text-input" name="proof" type="file" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" required onChange={(event) => {
@@ -693,7 +899,7 @@ export default function CommercePanel({ onNotice, onCounters }: {
       <div>
         <strong>{item.mineral_name} · {item.weight} {item.unit}</strong>
         <small>{orderItemStatusLabel(item)} · Total {amount(item.total_price, item.currency)}</small>
-        {item.status === "payout_due" && <small className="commerce-payout-note">Your order is complete. Madini Market is arranging the seller’s payment. No action is needed from you.</small>}
+        {item.status === "payout_due" &&         <small className="commerce-payout-note">Your order is complete. Mazaomarket is arranging the seller’s payment. No action is needed from you.</small>}
       </div>
     </div>)}
     {[...shipmentGroups.entries()].map(([shipmentGroupKey, items]) => {
@@ -734,7 +940,7 @@ export default function CommercePanel({ onNotice, onCounters }: {
     </summary>
     <div className="commerce-order-details">
     {history && <button className="button button-outline commerce-history-entry-delete" type="button" disabled={busy !== ""} onClick={() => {
-      if (window.confirm(`Remove this item from your selling history? It will remain in Madinimarket records.`)) {
+      if (window.confirm(`Remove this item from your selling history? It will remain in Mazaomarket records.`)) {
         void perform(`hide-seller-history-${item.id}`, "hide_order_history", { side: "seller", entryId: item.id });
       }
     }}>{busy === `hide-seller-history-${item.id}` ? "Removing…" : "Delete from history"}</button>}
@@ -742,7 +948,7 @@ export default function CommercePanel({ onNotice, onCounters }: {
     <div><strong>{item.mineral_name} · {item.weight} {item.unit}</strong>
       <small>Order {item.order?.control_number} · {history && !["expired", "cancelled", "unavailable", "refunded", "payout_paid"].includes(item.status) ? "completed" : sellerOrderItemStatusLabel(item)}</small>
       <small>You receive {amount(item.seller_amount, item.currency)} before any separately managed payout</small>
-      {item.status === "payout_due" && <small className="commerce-payout-note">Your order is complete. Madini Market will send your payout to your registered bank account. This status will update once payment is sent, and the receipt will appear here.</small>}
+      {item.status === "payout_due" && <small className="commerce-payout-note">Your order is complete. Mazaomarket will send your payout to your registered bank account. This status will update once payment is sent, and the receipt will appear here.</small>}
       {item.payout_reference && !item.payout_group_key && <small>Seller payout reference: {item.payout_reference}</small>}
       {item.status === "payout_paid" && !item.payout_group_key && <div className="commerce-delivery-details">
         <strong>Bank account used for this payout</strong>
@@ -761,7 +967,7 @@ export default function CommercePanel({ onNotice, onCounters }: {
       <small>Respond by {new Date(item.seller_response_deadline).toLocaleString("en-GB", { timeZone: "Africa/Dar_es_Salaam" })} Tanzania time</small>
     </div>}
     {["unavailable", "refunded"].includes(item.status) && item.listing_id && <div className="commerce-item-actions">
-      <p className="commerce-warning">This mineral is hidden from the public market. Confirm that it is in stock before relisting it.</p>
+      <p className="commerce-warning">This product is hidden from the public market. Confirm that it is in stock before relisting it.</p>
       <button className="button button-outline" type="button" disabled={busy === `relist-${item.id}`} onClick={() => void perform(`relist-${item.id}`, "relist_unavailable", { itemId: item.id })}>{busy === `relist-${item.id}` ? "Relisting…" : "Confirm stock and relist"}</button>
     </div>}
     {["paid", "shipped", "delivered", "disputed", "payout_due", "payout_paid", "refund_due", "refunded"].includes(item.status) && item.order?.buyer_name && <div className="commerce-delivery-details">
@@ -793,9 +999,9 @@ export default function CommercePanel({ onNotice, onCounters }: {
       >{label}<span>{count}</span></button>)}
     </nav>
     {activeTab === "offers" && <section className="commerce-section commerce-order-section">
-      <h3>Private mineral offers <span className="commerce-section-count">{data.privateOffersCount}</span></h3>
+      <h3>Private produce offers <span className="commerce-section-count">{data.privateOffersCount}</span></h3>
       {data.privateOffers.threads.length > 0 && <div className="commerce-collection-tools">
-        <label className="commerce-order-search">Search private offers<input className="text-input" type="search" value={privateOfferSearch} placeholder="Mineral, seller, or request number" onChange={(event) => { setPrivateOfferSearch(event.target.value); }} /></label>
+        <label className="commerce-order-search">Search private offers<input className="text-input" type="search" value={privateOfferSearch} placeholder="Product, seller, or request number" onChange={(event) => { setPrivateOfferSearch(event.target.value); }} /></label>
         <label className="commerce-order-filter">Offer status<select className="text-input" value={privateOfferStatusFilter} onChange={(event) => { setPrivateOfferStatusFilter(event.target.value); }}><option value="all">All offers</option><option value="open">Open</option><option value="closed">Closed</option></select></label>
         {data.privateOffers.threads.some((thread) => thread.state === "closed") && <button className="button button-outline" type="button" disabled={busy !== ""} onClick={() => { if (window.confirm("Clear all closed private offers from your view?")) void performPrivateOffer("clear-closed-offers", { action: "clear_closed_offer_threads" }); }}>Clear closed offers</button>}
       </div>}
@@ -805,7 +1011,7 @@ export default function CommercePanel({ onNotice, onCounters }: {
           <div className="commerce-private-card-list">
             {visibleBuyerPrivateThreads.map((thread) => { const latest = thread.offers[thread.offers.length - 1]; return <button type="button" className="commerce-private-card" key={thread.id} onClick={() => setSelectedPrivateThreadId(thread.id)}>
               {latest?.signed_image_url ? <Image className="commerce-private-card-image" src={latest.signed_image_url} alt={`${latest.mineral_name} private offer`} width={90} height={90} unoptimized /> : <span className="commerce-private-card-image-placeholder" aria-hidden="true">M</span>}
-              <span className="commerce-private-card-main"><span className="commerce-private-card-role">Buyer · Request #{thread.request_id}</span><strong>{latest?.mineral_name ?? thread.request?.mineral_name ?? "Private offer"}</strong><span>Seller @{thread.seller_username}</span><span className="commerce-private-card-action">View request vs. offer comparison →</span></span>
+              <span className="commerce-private-card-main"><span className="commerce-private-card-role">Buyer · Request #{thread.request_id}</span><strong>{latest?.mineral_name ?? thread.request?.mineral_name ?? "Private offer"}</strong><span className="commerce-private-card-seller">Seller @{thread.seller_username}</span><span className="commerce-private-card-action">View request vs. offer comparison →</span></span>
               <span className="commerce-private-card-side">{latest && <span className="commerce-private-card-price">{amount(latest.total_price, latest.currency)}</span>}<span className="commerce-private-card-status">{privateOfferStatusLabel(latest?.status ?? thread.state, "buyer", thread.close_reason, thread.state)}</span>{latest?.status === "awaiting_buyer_checkout" && latest.checkout_deadline && <span className="commerce-private-card-meta">Complete by {new Date(latest.checkout_deadline).toLocaleString("en-GB", { timeZone: "Africa/Dar_es_Salaam" })} Tanzania time</span>}<span className="commerce-private-card-meta">Attempt {thread.attempt_count}/3</span></span>
             </button>; })}
           </div>
@@ -822,7 +1028,7 @@ export default function CommercePanel({ onNotice, onCounters }: {
           </div>
           {!visibleSellerPrivateThreads.length && <p className="commerce-note">No offers sent as a seller match the current filter.</p>}
         </details>
-      </div> : <p className="commerce-note">No private mineral offers yet. You can send offers to buyer requests directly from the market.</p>}
+      </div> : <p className="commerce-note">No private produce offers yet. You can send offers to buyer requests directly from the market.</p>}
     </section>}
     {activeTab === "cart" && <section className="commerce-section commerce-order-section">
       <h3>My cart ({data.cartItems.length})</h3>
@@ -834,7 +1040,7 @@ export default function CommercePanel({ onNotice, onCounters }: {
               <span>{filteredCartItems.length} shown · {data.cartItems.length} total</span>
             </div>
             <div className="commerce-collection-tools">
-              <label className="commerce-order-search">Search cart<input className="text-input" type="search" value={cartSearch} placeholder="Mineral or seller" onChange={(event) => setCartSearch(event.target.value)} /></label>
+              <label className="commerce-order-search">Search cart<input className="text-input" type="search" value={cartSearch} placeholder="Product or seller" onChange={(event) => setCartSearch(event.target.value)} /></label>
               <label className="commerce-order-filter">Market status<select className="text-input" value={cartStatusFilter} onChange={(event) => setCartStatusFilter(event.target.value)}><option value="all">All items</option><option value="listed">Currently listed</option><option value="unavailable">Unavailable</option></select></label>
             </div>
             <div className="commerce-cart-item-list" aria-label="Items in your cart">
@@ -888,7 +1094,7 @@ export default function CommercePanel({ onNotice, onCounters }: {
             <p className="commerce-total">Cart total <strong>{amount(total, cartCurrency)}</strong></p>
             {unavailableCartItemsCount > 0 && <p className="commerce-warning commerce-cart-unavailable-note">Remove or wait for the {unavailableCartItemsCount} unavailable {unavailableCartItemsCount === 1 ? "item" : "items"} before submitting the order.</p>}
             <form className="commerce-checkout" onSubmit={checkout}>
-              <p className="commerce-note">After you submit the order, each seller must confirm their item’s availability. Items stay available to other buyers while in your cart; submitting reserves them while sellers check. A seller-confirmed unavailable mineral is removed from the market; if a seller does not respond by the deadline, that item is cancelled and released back to the market. You only pay for seller-confirmed items.</p>
+              <p className="commerce-note">After you submit the order, each seller must confirm their item’s availability. Items stay available to other buyers while in your cart; submitting reserves them while sellers check. A seller-confirmed unavailable product is removed from the market; if a seller does not respond by the deadline, that item is cancelled and released back to the market. You only pay for seller-confirmed items.</p>
               <label className="field-label">Your name<input className="text-input" required maxLength={120} value={buyerName} onChange={(event) => setBuyerName(event.target.value)} /></label>
               <label className="field-label">Phone number<input className="text-input" required maxLength={40} value={buyerPhone} onChange={(event) => setBuyerPhone(event.target.value)} /></label>
               <div className="field-row">
@@ -903,7 +1109,7 @@ export default function CommercePanel({ onNotice, onCounters }: {
             </form>
           </aside>
         </div>
-      </> : <p className="commerce-note">Your cart is empty. Add a mineral from the market to begin.</p>}
+      </> : <p className="commerce-note">Your cart is empty. Add a product from the market to begin.</p>}
     </section>}
     {activeTab === "buying" && <section className="commerce-section commerce-order-section">
       <div className="commerce-section-heading">
@@ -911,7 +1117,7 @@ export default function CommercePanel({ onNotice, onCounters }: {
         <span className="commerce-section-count">{data.buyerOpenOrdersCount} active</span>
       </div>
       <div className="commerce-order-tools">
-        <label className="commerce-order-search">Search buying orders<input className="text-input" type="search" value={buyerOrderSearch} placeholder="Order number or mineral" onChange={(event) => { setBuyerOrderSearch(event.target.value); setBuyerActivePage(1); setBuyerHistoryPage(1); }} /></label>
+        <label className="commerce-order-search">Search buying orders<input className="text-input" type="search" value={buyerOrderSearch} placeholder="Order number or product" onChange={(event) => { setBuyerOrderSearch(event.target.value); setBuyerActivePage(1); setBuyerHistoryPage(1); }} /></label>
         <label className="commerce-order-filter">Status<select className="text-input" value={buyerStatusFilter} onChange={(event) => { setBuyerStatusFilter(event.target.value); setBuyerActivePage(1); setBuyerHistoryPage(1); }}>
         <option value="all">All statuses</option><option value="awaiting_payment">Awaiting you to pay</option><option value="payment_submitted">You submitted payment for verification</option><option value="awaiting_seller">Awaiting seller to confirm availability</option><option value="paid">Your payment is verified. Awaiting seller to dispatch your order.</option><option value="shipped">Your order has shipped. Check the tracking details for updates.</option><option value="delivered">After your order is delivered, confirm receipt.</option><option value="disputed">Disputed</option><option value="payout_due">Seller payout pending</option><option value="payout_paid">Completed. The seller has been paid.</option><option value="refunded">Refunded</option><option value="expired">Expired</option><option value="cancelled">Cancelled</option>
       </select></label>
@@ -926,7 +1132,7 @@ export default function CommercePanel({ onNotice, onCounters }: {
       <details className="commerce-history">
         <summary>Buying history <span className="commerce-section-count">{data.buyerHistoryCount}</span></summary>
         {data.buyerHistoryCount > 0 && <button className="button button-outline commerce-history-clear" type="button" disabled={busy !== ""} onClick={() => {
-          if (window.confirm("Hide all entries from your buying order history? This only removes them from your view; transaction records remain available to Madinimarket.")) {
+          if (window.confirm("Hide all entries from your buying order history? This only removes them from your view; transaction records remain available to Mazaomarket.")) {
             void perform("clear-buyer-history", "clear_order_history", { side: "buyer" });
           }
         }}>{busy === "clear-buyer-history" ? "Clearing…" : "Clear all buying history"}</button>}
@@ -943,7 +1149,7 @@ export default function CommercePanel({ onNotice, onCounters }: {
         <span className="commerce-section-count">{data.sellerOpenOrdersCount} active</span>
       </div>
       <div className="commerce-order-tools">
-        <label className="commerce-order-search">Search selling orders<input className="text-input" type="search" value={sellerOrderSearch} placeholder="Order number or mineral" onChange={(event) => { setSellerOrderSearch(event.target.value); setSellerActivePage(1); setSellerHistoryPage(1); }} /></label>
+        <label className="commerce-order-search">Search selling orders<input className="text-input" type="search" value={sellerOrderSearch} placeholder="Order number or product" onChange={(event) => { setSellerOrderSearch(event.target.value); setSellerActivePage(1); setSellerHistoryPage(1); }} /></label>
         <label className="commerce-order-filter">Status<select className="text-input" value={sellerStatusFilter} onChange={(event) => { setSellerStatusFilter(event.target.value); setSellerActivePage(1); setSellerHistoryPage(1); }}>
         <option value="all">All statuses</option><option value="awaiting_seller">Awaiting you to confirm availability</option><option value="awaiting_payment">Awaiting buyer to pay</option><option value="paid">Buyer payment verified. Deliver the order and submit carrier and tracking number.</option><option value="shipped">You submitted tracking details. Awaiting delivery confirmation.</option><option value="delivered">Order delivered. Awaiting buyer to confirm receipt.</option><option value="disputed">Disputed</option><option value="payout_due">Your payout is due</option><option value="payout_paid">Your payout has been sent, view receipt.</option><option value="refund_due">Refund due</option><option value="refunded">Refunded</option><option value="unavailable">Unavailable</option><option value="expired">Expired</option><option value="cancelled">Cancelled</option>
       </select></label>
@@ -979,7 +1185,7 @@ export default function CommercePanel({ onNotice, onCounters }: {
       <details className="commerce-history">
         <summary>Selling order history · items <span className="commerce-section-count">{data.sellerHistoryItemCount}</span></summary>
         {data.sellerHistoryItemCount > 0 && <button className="button button-outline commerce-history-clear" type="button" disabled={busy !== ""} onClick={() => {
-          if (window.confirm("Hide all entries from your selling order history? This only removes them from your view; transaction records remain available to Madinimarket.")) {
+          if (window.confirm("Hide all entries from your selling order history? This only removes them from your view; transaction records remain available to Mazaomarket.")) {
             void perform("clear-seller-history", "clear_order_history", { side: "seller" });
           }
         }}>{busy === "clear-seller-history" ? "Clearing…" : "Clear all selling history"}</button>}
@@ -1014,8 +1220,8 @@ export default function CommercePanel({ onNotice, onCounters }: {
     {selectedPrivateThread && !acceptOffer && !declineOffer && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) setSelectedPrivateThreadId(null); }}>
       <div className="dialog-card commerce-private-dialog" role="dialog" aria-modal="true" aria-labelledby="private-thread-title">
         <div className="dialog-kicker">{selectedPrivateThread.side === "buyer" ? "OFFERS AS BUYER" : "OFFERS AS SELLER"}</div>
-        <h2 id="private-thread-title">{selectedPrivateThread.request?.mineral_name ?? "Private mineral offer"} · Request #{selectedPrivateThread.request_id}</h2>
-        {selectedPrivateThread.offers.map((offer) => <div className="commerce-private-offer" key={offer.id}>
+        <h2 id="private-thread-title">{selectedPrivateThread.request?.mineral_name ?? "Private produce offer"} · Request #{selectedPrivateThread.request_id}</h2>
+        {selectedPrivateThread.offers.map((offer) => <PrivateOfferScrollPanel key={offer.id}>
           <div className="commerce-order-heading"><strong>Offer {offer.attempt_number} · {offer.mineral_name}</strong><span>{privateOfferStatusLabel(offer.status, selectedPrivateThread.side, selectedPrivateThread.close_reason)}</span></div>
           {offer.status === "awaiting_buyer_checkout" && offer.checkout_deadline && <p className="commerce-note">Checkout must be completed by {new Date(offer.checkout_deadline).toLocaleString("en-GB", { timeZone: "Africa/Dar_es_Salaam" })} Tanzania time. If the deadline passes, the acceptance is cancelled, the request reopens, and other eligible offers become available again.</p>}
           {offer.status === "closed" && selectedPrivateThread.close_reason === "buyer_checkout_expired" && <p className="commerce-note">The checkout deadline passed before an order was created. No payment was taken; the buyer request and eligible competing offers are available again.</p>}
@@ -1024,38 +1230,37 @@ export default function CommercePanel({ onNotice, onCounters }: {
           {selectedPrivateThread.request
             ? <div className="private-offer-comparison">
                 {selectedPrivateThread.side === "buyer"
-                  ? <div className="private-offer-compare-column"><span className="private-offer-compare-title">Your original request</span><strong>{selectedPrivateThread.request.mineral_name}</strong><span>{selectedPrivateThread.request.weight} {selectedPrivateThread.request.unit}</span><span>{selectedPrivateThread.request.color} · {selectedPrivateThread.request.shape} · {selectedPrivateThread.request.quality}</span><span>Location: {selectedPrivateThread.request.location}</span><strong className="private-offer-request-price">Your requested offer: {amount(selectedPrivateThread.request.offer, selectedPrivateThread.request.currency)}</strong></div>
-                  : <div className="private-offer-compare-column"><span className="private-offer-compare-title">Your offer</span><strong>{offer.mineral_name}</strong><span>{offer.weight} {offer.unit}</span><span>{offer.color} · {offer.shape} · {offer.quality}</span><span>Location: {offer.district}, {offer.region}, {offer.country}</span><strong className="private-offer-total-price">Seller’s offer — buyer should pay a total of: {amount(offer.total_price, offer.currency)}</strong></div>}
+                  ? <div className="private-offer-compare-column"><span className="private-offer-compare-title">Your original request</span><strong>{selectedPrivateThread.request.mineral_name}</strong><span>{selectedPrivateThread.request.weight} {selectedPrivateThread.request.unit}</span><span>{produceDetails(selectedPrivateThread.request.color, selectedPrivateThread.request.quality)}</span><span>Location: {selectedPrivateThread.request.location}</span><strong className="private-offer-request-price">Your requested offer: {amount(selectedPrivateThread.request.offer, selectedPrivateThread.request.currency)}</strong></div>
+                  : <div className="private-offer-compare-column"><span className="private-offer-compare-title">Your offer</span><strong>{offer.mineral_name}</strong><span>{offer.weight} {offer.unit}</span><span>{produceDetails(offer.color, offer.quality)}</span><span>Location: {offer.district}, {offer.region}, {offer.country}</span><strong className="private-offer-total-price">Seller’s offer — buyer should pay a total of: {amount(offer.total_price, offer.currency)}</strong></div>}
                 {selectedPrivateThread.side === "buyer"
-                  ? <div className="private-offer-compare-column"><span className="private-offer-compare-title">Seller’s offer</span><strong>{offer.mineral_name}</strong><span>{offer.weight} {offer.unit}</span><span>{offer.color} · {offer.shape} · {offer.quality}</span><span>Location: {offer.district}, {offer.region}, {offer.country}</span><strong className="private-offer-total-price">Seller’s offer — buyer should pay a total of: {amount(offer.total_price, offer.currency)}</strong></div>
-                  : <div className="private-offer-compare-column"><span className="private-offer-compare-title">Buyer’s original request</span><strong>{selectedPrivateThread.request.mineral_name}</strong><span>{selectedPrivateThread.request.weight} {selectedPrivateThread.request.unit}</span><span>{selectedPrivateThread.request.color} · {selectedPrivateThread.request.shape} · {selectedPrivateThread.request.quality}</span><span>Location: {selectedPrivateThread.request.location}</span><strong className="private-offer-request-price">Buyer’s requested offer: {amount(selectedPrivateThread.request.offer, selectedPrivateThread.request.currency)}</strong></div>}
+                  ? <div className="private-offer-compare-column"><span className="private-offer-compare-title">Seller’s offer</span><strong>{offer.mineral_name}</strong><span>{offer.weight} {offer.unit}</span><span>{produceDetails(offer.color, offer.quality)}</span><span>Location: {offer.district}, {offer.region}, {offer.country}</span><strong className="private-offer-total-price">Seller’s offer — buyer should pay a total of: {amount(offer.total_price, offer.currency)}</strong></div>
+                  : <div className="private-offer-compare-column"><span className="private-offer-compare-title">Buyer’s original request</span><strong>{selectedPrivateThread.request.mineral_name}</strong><span>{selectedPrivateThread.request.weight} {selectedPrivateThread.request.unit}</span><span>{produceDetails(selectedPrivateThread.request.color, selectedPrivateThread.request.quality)}</span><span>Location: {selectedPrivateThread.request.location}</span><strong className="private-offer-request-price">Buyer’s requested offer: {amount(selectedPrivateThread.request.offer, selectedPrivateThread.request.currency)}</strong></div>}
                 {selectedPrivateThread.request.currency === offer.currency && <p className="private-offer-difference">{offerDifference(selectedPrivateThread.request.offer, offer.total_price, offer.currency, selectedPrivateThread.side)}</p>}
               </div>
-            : <p>Seller’s offer — buyer should pay a total of: <strong>{amount(offer.total_price, offer.currency)}</strong>{offer.seller_amount !== undefined && offer.platform_fee_amount !== undefined ? ` · Seller price ${amount(offer.seller_amount, offer.currency)} + Madinimarket fee ${amount(offer.platform_fee_amount, offer.currency)}` : ""}</p>}
+            : <p>Seller’s offer — buyer should pay a total of: <strong>{amount(offer.total_price, offer.currency)}</strong>{offer.seller_amount !== undefined && offer.platform_fee_amount !== undefined ? ` · Seller price ${amount(offer.seller_amount, offer.currency)} + Mazaomarket fee ${amount(offer.platform_fee_amount, offer.currency)}` : ""}</p>}
           {offer.signed_certificate_url
-            ? <a className="certificate-file-link" href={offer.signed_certificate_url} target="_blank" rel="noreferrer">View mineral certificate{offer.certificate_file_name ? `: ${offer.certificate_file_name}` : ""}</a>
+            ? <a className="certificate-file-link" href={offer.signed_certificate_url} target="_blank" rel="noreferrer">View produce quality certificate{offer.certificate_file_name ? `: ${offer.certificate_file_name}` : ""}</a>
             : selectedPrivateThread.side === "buyer"
-              ? <p className="commerce-warning"><strong>No mineral certificate uploaded. Accept this offer at your own risk.</strong></p>
-              : <p className="commerce-note"><strong>No mineral certificate was uploaded with this offer.</strong></p>}
+              ? <p className="commerce-warning"><strong>No produce quality certificate uploaded. Accept this offer at your own risk.</strong></p>
+              : <p className="commerce-note"><strong>No produce quality certificate was uploaded with this offer.</strong></p>}
           {selectedPrivateThread.side === "buyer" && offer.status === "pending" && <div className="commerce-private-actions"><button className="button button-dark" type="button" onClick={() => { setAcceptOffer(offer); setAcceptRequestOffer(selectedPrivateThread.request?.offer ?? null); setAcceptRequestCurrency(selectedPrivateThread.request?.currency ?? offer.currency); setAcceptRequestDetails(selectedPrivateThread.request); }}>Accept to buy</button><button className="button button-outline" type="button" onClick={() => { setDeclineOffer(offer); setDeclineReason(""); setDeclineExplanation(""); }}>Decline offer</button></div>}
           {selectedPrivateThread.side === "seller" && offer.status === "declined" && <p className="commerce-warning"><strong>Buyer declined:</strong> {offer.decline_reason}{offer.decline_explanation ? ` — ${offer.decline_explanation}` : ""}<br />Remaining offer attempts: {Math.max(0, 3 - offer.attempt_number)}.</p>}
           {selectedPrivateThread.side === "seller" && (offer.status === "accepted" || offer.status === "awaiting_buyer_checkout") && <p className="commerce-note"><strong>Buyer accepted your offer.</strong> The buyer can now enter delivery details.</p>}
-        </div>)}
-        {selectedPrivateThread.side === "buyer" && selectedPrivateThread.offers[selectedPrivateThread.offers.length - 1]?.status === "awaiting_buyer_checkout" && <form className="commerce-checkout" onSubmit={(event) => { event.preventDefault(); const offer = selectedPrivateThread.offers[selectedPrivateThread.offers.length - 1]; void performPrivateOffer(`checkout-offer-${offer.id}`, { action: "checkout_offer", offerId: offer.id, buyerName, buyerPhone, country, region, district, address }); }}>
-          <h4>Confirm mineral and delivery details</h4>
-          <p className="commerce-note">{selectedPrivateThread.offers[selectedPrivateThread.offers.length - 1]?.availability_confirmed_at
+        </PrivateOfferScrollPanel>)}
+        {selectedPrivateThread.side === "buyer" && selectedCheckoutOffer?.status === "awaiting_buyer_checkout" && <form className="commerce-checkout" onSubmit={(event) => { event.preventDefault(); if (busy !== "") return; void performPrivateOffer(checkoutOfferKey, { action: "checkout_offer", offerId: selectedCheckoutOffer.id, buyerName, buyerPhone, country, region, district, address }); }}>
+          <h4>Confirm product and delivery details</h4>
+          <p className="commerce-note">{selectedCheckoutOffer.availability_confirmed_at
             ? "The seller confirmed availability when sending this offer. Confirm your delivery details to create the order; the payment deadline starts after checkout."
             : "Confirm your delivery details to create the order. The seller must confirm availability before the payment window begins."}</p>
           <label className="field-label">Buyer name<input className="text-input" required maxLength={120} value={buyerName} onChange={(event) => setBuyerName(event.target.value)} /></label>
           <label className="field-label">Phone number<input className="text-input" required maxLength={40} value={buyerPhone} onChange={(event) => setBuyerPhone(event.target.value)} /></label>
           <div className="field-row"><label className="field-label">Country<input className="text-input" required value={country} onChange={(event) => setCountry(event.target.value)} /></label><label className="field-label">Region<input className="text-input" required value={region} onChange={(event) => setRegion(event.target.value)} /></label><label className="field-label">District<input className="text-input" required value={district} onChange={(event) => setDistrict(event.target.value)} /></label><label className="field-label">Street / address<input className="text-input" required maxLength={300} value={address} onChange={(event) => setAddress(event.target.value)} /></label></div>
-          <button className="button button-dark" type="submit">Confirm and continue</button>
-          <button className="button button-outline" type="button" disabled={busy !== ""} onClick={() => {
-            const offer = selectedPrivateThread.offers[selectedPrivateThread.offers.length - 1];
+          <button className="button button-dark" type="submit" disabled={busy !== ""} aria-busy={checkoutBusy}>{checkoutBusy ? "Confirming…" : "Confirm and continue"}</button>
+          <button className="button button-outline" type="button" disabled={busy !== ""} aria-busy={cancelAcceptanceBusy} onClick={() => {
             if (window.confirm("Cancel this accepted offer and make your buyer request available for new offers again?")) {
-              void performPrivateOffer(`cancel-acceptance-${offer.id}`, { action: "cancel_offer_acceptance", offerId: offer.id });
+              void performPrivateOffer(cancelAcceptanceKey, { action: "cancel_offer_acceptance", offerId: selectedCheckoutOffer.id });
             }
-          }}>Cancel accepted offer</button>
+          }}>{cancelAcceptanceBusy ? "Cancelling…" : "Cancel accepted offer"}</button>
         </form>}
         {selectedPrivateThread.side === "seller" && selectedPrivateThread.state === "open" && ["declined", "closed"].includes(selectedPrivateThread.offers[selectedPrivateThread.offers.length - 1]?.status ?? "") && selectedPrivateThread.attempt_count < 3 && selectedPrivateThread.request && data.privateOffers.feeRate !== null && <div className="commerce-revised-offer"><h4>{selectedPrivateThread.offers[selectedPrivateThread.offers.length - 1]?.status === "closed" ? "Send a new offer" : "Send a revised offer"} ({selectedPrivateThread.attempt_count}/3 used)</h4><PrivateOfferForm requestId={selectedPrivateThread.request_id} threadId={selectedPrivateThread.id} feeRate={data.privateOffers.feeRate} usdEnabled={data.privateOffers.usdEnabled} defaultCurrency={data.privateOffers.usdEnabled ? selectedPrivateThread.request.currency : "TZS"} submitting={busy === `revise-offer-${selectedPrivateThread.id}`} onSubmit={(details) => void performPrivateOffer(`revise-offer-${selectedPrivateThread.id}`, details)} /></div>}
         <div className="dialog-actions">
@@ -1068,31 +1273,32 @@ export default function CommercePanel({ onNotice, onCounters }: {
             }
           }}>{selectedPrivateThread.side === "seller" ? "Withdraw offer" : "Close offer"}</button>}
           {selectedPrivateThread.state === "closed" && <button className="button button-outline" type="button" disabled={busy !== ""} onClick={() => { if (window.confirm("Delete this closed private offer from your view?")) void performPrivateOffer(`delete-offer-${selectedPrivateThread.id}`, { action: "delete_closed_offer_thread", threadId: selectedPrivateThread.id }); }}>Delete closed offer</button>}
-          <button className="button button-dark" type="button" onClick={() => setSelectedPrivateThreadId(null)}>Close panel</button>
+          <button className="button button-dark" type="button" disabled={busy !== ""} onClick={() => setSelectedPrivateThreadId(null)}>Close panel</button>
         </div>
       </div>
     </div>}
-    {(acceptOffer || declineOffer) && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) { setAcceptOffer(null); setDeclineOffer(null); } }}>
-      {acceptOffer && <div className="dialog-card commerce-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="accept-offer-title">
+    {!acceptOffer && !declineOffer && <CommerceDialogScrollIndicator />}
+    {(acceptOffer || declineOffer) && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target && busy === "") { setAcceptOffer(null); setDeclineOffer(null); } }}>
+      {acceptOffer && <div className="dialog-card commerce-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="accept-offer-title" aria-busy={acceptOfferBusy}>
         <div className="dialog-kicker">CONFIRM PURCHASE</div>
         <h2 id="accept-offer-title">Accept this offer to buy?</h2>
         {acceptRequestOffer !== null && <p><strong>Your requested offer:</strong> {amount(acceptRequestOffer, acceptRequestCurrency)}</p>}
         <p><strong>Seller’s offer — buyer should pay a total of:</strong> {amount(acceptOffer.total_price, acceptOffer.currency)}</p>
-        {acceptRequestDetails && <div className="commerce-note"><strong>Compared mineral details</strong><br />Your request: {acceptRequestDetails.mineral_name}, {acceptRequestDetails.weight} {acceptRequestDetails.unit}, {acceptRequestDetails.color}, {acceptRequestDetails.shape}, {acceptRequestDetails.quality}, {acceptRequestDetails.location}<br />Seller offer: {acceptOffer.mineral_name}, {acceptOffer.weight} {acceptOffer.unit}, {acceptOffer.color}, {acceptOffer.shape}, {acceptOffer.quality}, {acceptOffer.district}, {acceptOffer.region}, {acceptOffer.country}</div>}
+        {acceptRequestDetails && <div className="commerce-note"><strong>Compared product details</strong><br />Your request: {acceptRequestDetails.mineral_name}, {acceptRequestDetails.weight} {acceptRequestDetails.unit}, {produceDetails(acceptRequestDetails.color, acceptRequestDetails.quality)}, {acceptRequestDetails.location}<br />Seller offer: {acceptOffer.mineral_name}, {acceptOffer.weight} {acceptOffer.unit}, {produceDetails(acceptOffer.color, acceptOffer.quality)}, {acceptOffer.district}, {acceptOffer.region}, {acceptOffer.country}</div>}
         {acceptOffer.signed_certificate_url
-          ? <p><strong>Mineral certificate:</strong> Available to view privately.</p>
-          : <p className="commerce-warning"><strong>No mineral certificate uploaded. Accept this offer at your own risk.</strong></p>}
+          ? <p><strong>Produce quality certificate:</strong> Available to view privately.</p>
+          : <p className="commerce-warning"><strong>No produce quality certificate uploaded. Accept this offer at your own risk.</strong></p>}
         <p className="commerce-note"><strong>You will not pay until checkout.</strong> {acceptOffer.availability_confirmed_at
           ? "The seller confirmed availability with this offer. Confirming your delivery details starts the payment window."
           : "The seller will confirm availability after checkout."}</p>
-        <p className="commerce-warning">By clicking Accept to Buy, you agree to purchase this mineral at the seller’s offered total price of {amount(acceptOffer.total_price, acceptOffer.currency)}.</p>
-        <div className="dialog-actions"><button type="button" className="button button-outline" onClick={() => setAcceptOffer(null)}>Cancel</button><button type="button" className="button button-dark" disabled={busy !== ""} onClick={() => { const offer = acceptOffer; setAcceptOffer(null); void performPrivateOffer(`offer-${offer.id}`, { action: "decide_offer", offerId: offer.id, agree: true }); }}>Accept to Buy</button></div>
+        <p className="commerce-warning">By clicking Accept to Buy, you agree to purchase this product at the seller’s offered total price of {amount(acceptOffer.total_price, acceptOffer.currency)}.</p>
+        <div className="dialog-actions"><button type="button" className="button button-outline" disabled={busy !== ""} onClick={() => setAcceptOffer(null)}>Cancel</button><button type="button" className="button button-dark" disabled={busy !== ""} aria-busy={acceptOfferBusy} onClick={async () => { const offer = acceptOffer; if (!offer || busy !== "") return; const succeeded = await performPrivateOffer(`offer-${offer.id}`, { action: "decide_offer", offerId: offer.id, agree: true }); if (succeeded) setAcceptOffer(null); }}>{acceptOfferBusy ? "Processing…" : "Accept to Buy"}</button></div>
       </div>}
       {declineOffer && <form className="dialog-card commerce-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="decline-offer-title" onSubmit={(event) => { event.preventDefault(); const offer = declineOffer; if (!declineReason) return; setDeclineOffer(null); void performPrivateOffer(`offer-${offer.id}`, { action: "decide_offer", offerId: offer.id, agree: false, declineReason, declineExplanation }); }}>
         <div className="dialog-kicker">DECLINE OFFER</div>
         <h2 id="decline-offer-title">Decline this offer?</h2>
         <p className="commerce-note">The seller will see your reason. <strong>This action cannot be undone.</strong></p>
-        <label className="field-label">Reason<select className="text-input" required value={declineReason} onChange={(event) => setDeclineReason(event.target.value)}><option value="">Choose a reason</option><option>Price is too high</option><option>Mineral details do not match</option><option>Certificate is missing or unsuitable</option><option>Photo is unclear</option><option>Changed my mind</option><option>Other reason</option></select></label>
+        <label className="field-label">Reason<select className="text-input" required value={declineReason} onChange={(event) => setDeclineReason(event.target.value)}><option value="">Choose a reason</option><option>Price is too high</option><option>Product details do not match</option><option>Quality certificate is missing or unsuitable</option><option>Photo is unclear</option><option>Changed my mind</option><option>Other reason</option></select></label>
         <label className="field-label">Additional explanation<textarea className="text-input" maxLength={500} value={declineExplanation} onChange={(event) => setDeclineExplanation(event.target.value)} /></label>
         <div className="dialog-actions"><button type="button" className="button button-outline" onClick={() => setDeclineOffer(null)}>Cancel</button><button type="submit" className="button button-dark" disabled={busy !== "" || !declineReason}>Yes, decline offer</button></div>
       </form>}

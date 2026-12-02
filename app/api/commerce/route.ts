@@ -546,7 +546,7 @@ export async function POST(request: Request) {
         .in("status", ["unavailable", "refunded"])
         .maybeSingle();
       if (itemError) throw itemError;
-      if (!orderItem?.listing_id) return NextResponse.json({ error: "This unavailable mineral cannot be relisted." }, { status: 409 });
+      if (!orderItem?.listing_id) return NextResponse.json({ error: "This unavailable product cannot be relisted." }, { status: 409 });
 
       const now = new Date().toISOString();
       const { data: subscription, error: subscriptionError } = await admin.from("account_subscriptions")
@@ -558,7 +558,7 @@ export async function POST(request: Request) {
         .limit(1)
         .maybeSingle();
       if (subscriptionError) throw subscriptionError;
-      if (!subscription) return NextResponse.json({ error: "An active seller subscription is required before relisting this mineral." }, { status: 403 });
+      if (!subscription) return NextResponse.json({ error: "An active seller subscription is required before relisting this product." }, { status: 403 });
 
       const { data: listing, error: listingError } = await admin.from("listings")
         .update({ marketplace_state: "available", is_active: true })
@@ -570,7 +570,7 @@ export async function POST(request: Request) {
         .select("id")
         .maybeSingle();
       if (listingError) throw listingError;
-      if (!listing) return NextResponse.json({ error: "This mineral has changed status and cannot be relisted. Refresh your orders and try again." }, { status: 409 });
+      if (!listing) return NextResponse.json({ error: "This product has changed status and cannot be relisted. Refresh your orders and try again." }, { status: 409 });
       return NextResponse.json({ ok: true });
     }
 

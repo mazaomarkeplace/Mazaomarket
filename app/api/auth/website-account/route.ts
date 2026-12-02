@@ -56,8 +56,8 @@ export async function POST(request: Request) {
         try {
           await sendGmailEmail({
             to: email,
-            subject: "Your Madinimarket username",
-            text: `Hello ${firstName},\n\nYour Madinimarket username is ${data.username}. Use it with the password you created to sign in.\n\nMadinimarket`,
+            subject: "Your Mazaomarket username",
+            text: `Hello ${firstName},\n\nYour Mazaomarket username is ${data.username}. Use it with the password you created to sign in.\n\nMazaomarket`,
           });
         } catch {
           const { error: cleanupError } = await admin.from("website_accounts").delete().eq("id", data.id);

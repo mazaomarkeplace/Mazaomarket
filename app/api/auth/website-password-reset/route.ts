@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { sendGmailEmail } from "@/lib/gmail";
 import { createSupabaseAdminClient } from "@/lib/supabase-admin";
 import { getPublicAppUrl } from "@/lib/public-app-url";
+import { escapeUsernameLikePattern } from "@/lib/username-lookup";
 
 export async function POST(request: Request) {
   let username = "";
@@ -12,7 +13,7 @@ export async function POST(request: Request) {
     const body: unknown = await request.json();
     if (typeof body !== "object" || body === null) throw new Error("Invalid request");
     const values = body as Record<string, unknown>;
-    username = typeof values.username === "string" ? values.username.trim().toUpperCase() : "";
+    username = typeof values.username === "string" ? values.username.trim() : "";
     email = typeof values.email === "string" ? values.email.trim().toLowerCase() : "";
   } catch {
     return NextResponse.json({ error: "Enter your username and registered email address." }, { status: 400 });
@@ -25,18 +26,19 @@ export async function POST(request: Request) {
   const genericMessage = "If the username and email match an active account, a password reset link will be sent.";
   try {
     const admin = createSupabaseAdminClient();
+    const normalizedUsername = username.toUpperCase();
     const { data: settings, error: settingsError } = await admin.from("marketplace_settings")
       .select("non_admin_sign_in_disabled")
       .eq("id", true)
       .maybeSingle();
     if (settingsError) throw settingsError;
     const signInSuspended = settings?.non_admin_sign_in_disabled === true;
-    const isStaffUsername = /^MMSA-\d{4,}$/.test(username);
+    const isStaffUsername = /^MMSA-\d{4,}$/.test(normalizedUsername);
 
     if (isStaffUsername) {
       const { data: staffProfile, error: staffProfileError } = await admin.from("profiles")
         .select("id, display_name, email")
-        .eq("username", username)
+        .ilike("username", escapeUsernameLikePattern(username))
         .eq("email", email)
         .eq("role", "staff")
         .maybeSingle();
@@ -57,25 +59,49 @@ export async function POST(request: Request) {
       const { data: recovery, error: recoveryError } = await admin.auth.admin.generateLink({
         type: "recovery",
         email,
-        options: { redirectTo: new URL("/staff/activate", getPublicAppUrl()).toString() },
+        options: { redirectTo: getPublicAppUrl().toString() },
       });
       if (recoveryError) throw recoveryError;
       const actionLink = recovery.properties?.action_link;
       if (!actionLink) throw new Error("Supabase did not return a staff password recovery link.");
       await sendGmailEmail({
         to: email,
-        subject: "Reset your Madinimarket staff password",
+        subject: "Reset your Mazaomarket staff password",
         text: `Hello ${staffProfile.display_name},\n\nUse this secure link to choose a new password for your staff account:\n\n${actionLink}\n\nIf you did not request this, you can ignore this email.`,
       });
       return NextResponse.json({ message: genericMessage }, { status: 202, headers: { "Cache-Control": "no-store" } });
     }
 
-    if (signInSuspended || !/^MM-\d{4}$/.test(username)) {
+    const { data: adminProfile, error: adminProfileError } = await admin.from("profiles")
+      .select("display_name, email")
+      .ilike("username", escapeUsernameLikePattern(username))
+      .eq("email", email)
+      .eq("role", "admin")
+      .maybeSingle();
+    if (adminProfileError) throw adminProfileError;
+    if (adminProfile) {
+      const { data: recovery, error: recoveryError } = await admin.auth.admin.generateLink({
+        type: "recovery",
+        email,
+        options: { redirectTo: getPublicAppUrl().toString() },
+      });
+      if (recoveryError) throw recoveryError;
+      const actionLink = recovery.properties?.action_link;
+      if (!actionLink) throw new Error("Supabase did not return an administrator password recovery link.");
+      await sendGmailEmail({
+        to: email,
+        subject: "Reset your Mazaomarket administrator password",
+        text: `Hello ${adminProfile.display_name},\n\nUse this secure link to choose a new password for your Mazaomarket administrator account:\n\n${actionLink}\n\nIf you did not request this, you can ignore this email.`,
+      });
+      return NextResponse.json({ message: genericMessage }, { status: 202, headers: { "Cache-Control": "no-store" } });
+    }
+
+    if (signInSuspended || !/^MM-\d{4}$/.test(normalizedUsername)) {
       return NextResponse.json({ message: genericMessage }, { status: 202, headers: { "Cache-Control": "no-store" } });
     }
     const { data: account, error: accountError } = await admin.from("website_accounts")
       .select("id, display_name, email")
-      .eq("username", username)
+      .eq("username", normalizedUsername)
       .eq("email", email)
       .eq("is_active", true)
       .maybeSingle();
@@ -101,8 +127,8 @@ export async function POST(request: Request) {
     try {
       await sendGmailEmail({
         to: account.email,
-        subject: "Reset your Madinimarket password",
-        text: `Hello ${account.display_name},\n\nUse this one-time link to choose a new Madinimarket password. It expires in 30 minutes:\n\n${resetUrl.toString()}\n\nIf you did not request this, you can ignore this email.`,
+        subject: "Reset your Mazaomarket password",
+        text: `Hello ${account.display_name},\n\nUse this one-time link to choose a new Mazaomarket password. It expires in 30 minutes:\n\n${resetUrl.toString()}\n\nIf you did not request this, you can ignore this email.`,
       });
     } catch (error) {
       const { error: cleanupError } = await admin.from("website_password_resets")

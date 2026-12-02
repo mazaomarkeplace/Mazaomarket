@@ -15,7 +15,7 @@ begin
   if not found or selected_listing.status <> 'approved'
     or selected_listing.is_active is not true
     or selected_listing.marketplace_state is distinct from 'available' then
-    raise exception 'This mineral is no longer available to add to a cart.'
+    raise exception 'This produce listing is no longer available to add to a cart.'
       using errcode = '22023';
   end if;
 
@@ -62,7 +62,7 @@ begin
     where id = p_post_id and website_user_id = p_website_user_id
     for update;
     if not found then
-      raise exception 'This mineral post no longer exists or does not belong to your account.'
+      raise exception 'This produce listing no longer exists or does not belong to your account.'
         using errcode = 'P0002';
     end if;
 
@@ -72,21 +72,21 @@ begin
     end if;
 
     if exists (select 1 from public.marketplace_cart_items where listing_id = p_post_id) then
-      raise exception 'This mineral is in a buyer cart. It cannot be changed or deleted until it is removed from the cart.'
+      raise exception 'This produce listing is in a buyer cart. It cannot be changed or deleted until it is removed from the cart.'
         using errcode = '22023';
     end if;
     if exists (select 1 from public.marketplace_order_items where listing_id = p_post_id) then
-      raise exception 'This mineral is linked to an order and cannot be changed or deleted.'
+      raise exception 'This produce listing is linked to an order and cannot be changed or deleted.'
         using errcode = '22023';
     end if;
 
     if listing_row.status = 'approved' then
       if listing_row.is_active is not true or listing_row.marketplace_state is distinct from 'available' then
-        raise exception 'This mineral is reserved or unavailable, so it cannot be changed or deleted.'
+        raise exception 'This produce listing is reserved or unavailable, so it cannot be changed or deleted.'
           using errcode = '22023';
       end if;
     elsif listing_row.status not in ('pending', 'rejected') then
-      raise exception 'This mineral post can no longer be changed or deleted.'
+      raise exception 'This produce listing can no longer be changed or deleted.'
         using errcode = '22023';
     end if;
 

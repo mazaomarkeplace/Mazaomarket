@@ -153,7 +153,7 @@ export async function POST(request: Request) {
 
       await sendGmailEmail({
         to: profile.email,
-        subject: "Complete your Madinimarket staff setup",
+        subject: "Complete your Mazaomarket staff setup",
         text: [
           `Hello ${member.full_name},`,
           "",
@@ -163,7 +163,7 @@ export async function POST(request: Request) {
           `Your staff username is: ${member.employee_code}`,
           `Assigned role${roleNames.length === 1 ? "" : "s"}: ${roleNames.join(", ") || "Contact the administrator"}`,
           "",
-          "If you were not expecting this email, please contact the Madinimarket administrator.",
+          "If you were not expecting this email, please contact the Mazaomarket administrator.",
         ].join("\n"),
       });
 
@@ -304,18 +304,18 @@ export async function POST(request: Request) {
     try {
       await sendGmailEmail({
         to: email,
-        subject: "Your Madinimarket staff invitation",
+        subject: "Your Mazaomarket staff invitation",
         text: [
           `Hello ${fullName},`,
           "",
-          "You have been invited to join the Madinimarket staff team.",
+          "You have been invited to join the Mazaomarket staff team.",
           `Your staff username is: ${member.employee_code}`,
           `Assigned role${roles.length === 1 ? "" : "s"}: ${roles.map((role) => role.name).join(", ")}`,
           "",
           "Use this username (not your email address) to sign in after setting your password:",
           invitation.properties.action_link,
           "",
-          "If you were not expecting this invitation, please contact the Madinimarket administrator.",
+          "If you were not expecting this invitation, please contact the Mazaomarket administrator.",
         ].join("\n"),
       });
     } catch (emailError) {

@@ -51,7 +51,7 @@ export async function POST(request: Request) {
   const kind = form.get("kind");
   const file = form.get("file");
   if (!isCertificateKind(kind) || !(file instanceof File) || !file.size) {
-    return NextResponse.json({ error: "Choose a dealer or broker licence file." }, { status: 400 });
+    return NextResponse.json({ error: "Choose a produce trader or produce broker licence file." }, { status: 400 });
   }
   if (file.size > maxFileSize) return NextResponse.json({ error: "Licence files must be 10 MB or smaller." }, { status: 400 });
 

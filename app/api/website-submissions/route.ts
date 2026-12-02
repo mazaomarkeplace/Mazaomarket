@@ -16,7 +16,7 @@ function positiveNumber(values: Record<string, unknown>, key: string) {
 }
 
 function weightInGrams(weight: number, unit: string) {
-  const gramsPerUnit: Record<string, number> = { carats: 0.2, g: 1, kg: 1_000, tons: 1_000_000 };
+  const gramsPerUnit: Record<string, number> = { kg: 1_000, tons: 1_000_000 };
   return weight * gramsPerUnit[unit];
 }
 
@@ -73,11 +73,11 @@ async function readOwnedMarketRows(admin: ReturnType<typeof createSupabaseAdminC
       const hasOrder = orderedListingIds.has(row.id);
       const canManage = row.marketplace_state === "available" && !inCart && !hasOrder;
       const manageBlockReason = row.marketplace_state !== "available"
-        ? "This mineral is reserved or unavailable."
+        ? "This product is reserved or unavailable."
         : inCart
-          ? "This mineral is in a buyer's cart."
+          ? "This product is in a buyer's cart."
           : hasOrder
-            ? "This mineral is linked to an order."
+            ? "This product is linked to an order."
             : null;
       const [signedImage, signedGallery] = await Promise.all([
         row.image_path ? admin.storage.from("mineral-images").createSignedUrl(row.image_path, 3600) : Promise.resolve({ data: null, error: null }),
@@ -191,7 +191,7 @@ export async function POST(request: Request) {
   const accountId = await getWebsiteAccountId(request);
   if (!accountId) return NextResponse.json({ error: "Sign in again before submitting." }, { status: 401 });
   if (!kind || !values) return NextResponse.json({ error: "Invalid submission details." }, { status: 400 });
-  if (kind !== "seller" && stoneCertificate) return NextResponse.json({ error: "Stone certificates can only be attached to mineral listings." }, { status: 400 });
+  if (kind !== "seller" && stoneCertificate) return NextResponse.json({ error: "Produce quality certificates can only be attached to seller listings." }, { status: 400 });
 
   const table = kind === "seller" ? "listings" : "buy_requests";
   const admin = createSupabaseAdminClient();
@@ -211,7 +211,7 @@ export async function POST(request: Request) {
       .eq("website_user_id", accountId)
       .eq("status", "approved");
     if (error) return NextResponse.json({ error: "Could not verify your seller licence." }, { status: 503 });
-    if (!count) return NextResponse.json({ error: "An approved dealer or broker licence is required before listing a mineral." }, { status: 403 });
+    if (!count) return NextResponse.json({ error: "An approved produce trader licence is required before listing produce." }, { status: 403 });
   }
   const id = Number(body.id);
   const editing = Number.isSafeInteger(id) && id > 0;
@@ -281,7 +281,7 @@ export async function POST(request: Request) {
     const street = text(values, "street", 200);
     const email = text(values, "email", 254);
     const phone = text(values, "phone", 40);
-    if (!mineralName || !["single", "batch"].includes(listingType) || !weight || !["carats", "g", "kg", "tons"].includes(unit ?? "") || !sellerPrice || !["TZS", "USD"].includes(currency ?? "") || !sellerName || !country || !region || !district || !street || !validEmail(email) || !phone) {
+    if (!mineralName || !["single", "batch"].includes(listingType) || !weight || !["kg", "tons"].includes(unit ?? "") || !sellerPrice || !["TZS", "USD"].includes(currency ?? "") || !sellerName || !country || !region || !district || !street || !validEmail(email) || !phone) {
       return NextResponse.json({ error: "Check the seller listing details and try again." }, { status: 400 });
     }
     let feeRate = existing?.platform_fee_rate;
@@ -291,7 +291,7 @@ export async function POST(request: Request) {
         .eq("id", true)
         .single();
       if (error || !settings || !Number.isFinite(Number(settings.listing_fee_rate))) {
-        return NextResponse.json({ error: "Could not load the current mineral listing fee." }, { status: 503 });
+        return NextResponse.json({ error: "Could not load the current produce listing fee." }, { status: 503 });
       }
       feeRate = Number(settings.listing_fee_rate);
     }
@@ -299,11 +299,11 @@ export async function POST(request: Request) {
     if (listingType === "batch" && (
       !smallestStoneWeight ||
       !largestStoneWeight ||
-      !["carats", "g", "kg"].includes(stoneWeightUnit ?? "") ||
+      stoneWeightUnit !== "kg" ||
       smallestStoneWeight > largestStoneWeight ||
       weightInGrams(largestStoneWeight, stoneWeightUnit ?? "") > weightInGrams(weight, unit ?? "")
     )) {
-      return NextResponse.json({ error: "Check the batch weights. The smallest stone must not exceed the largest, and the largest must fit within the total batch weight." }, { status: 400 });
+      return NextResponse.json({ error: "Check the package weights. The smallest must not exceed the largest, and the largest must fit within the total lot quantity." }, { status: 400 });
     }
     const requestedGalleryPaths = values.image_gallery_paths;
     const retainedGalleryPaths = Array.isArray(requestedGalleryPaths)
@@ -314,7 +314,7 @@ export async function POST(request: Request) {
     if (!Array.isArray(retainedGalleryPaths) || retainedGalleryPaths.length > 2 ||
       !retainedGalleryPaths.every((path) => typeof path === "string" && path.startsWith(`${accountId}/`) && !path.includes("..")) ||
       new Set(retainedGalleryPaths).size !== retainedGalleryPaths.length) {
-      return NextResponse.json({ error: "Choose up to two valid additional mineral photos." }, { status: 400 });
+      return NextResponse.json({ error: "Choose up to two valid additional product photos." }, { status: 400 });
     }
     let galleryImageData: unknown = body.imageGalleryData ?? [];
     if (typeof galleryImageData === "string") {
@@ -329,16 +329,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "A listing can have no more than two additional photos." }, { status: 400 });
     }
     if (stoneCertificate) {
-      if (stoneCertificate.size > 10 * 1024 * 1024) return NextResponse.json({ error: "Choose a PDF or JPEG stone certificate no larger than 10 MB." }, { status: 400 });
+      if (stoneCertificate.size > 10 * 1024 * 1024) return NextResponse.json({ error: "Choose a PDF or JPEG produce quality certificate no larger than 10 MB." }, { status: 400 });
       const certificateBytes = new Uint8Array(await stoneCertificate.arrayBuffer());
       const isPdf = certificateBytes.length >= 5 && new TextDecoder().decode(certificateBytes.slice(0, 5)) === "%PDF-";
       const isJpeg = certificateBytes.length >= 3 && certificateBytes[0] === 0xff && certificateBytes[1] === 0xd8 && certificateBytes[2] === 0xff;
-      if (!isPdf && !isJpeg) return NextResponse.json({ error: "Choose a valid PDF or JPEG stone certificate." }, { status: 400 });
+      if (!isPdf && !isJpeg) return NextResponse.json({ error: "Choose a valid PDF or JPEG produce quality certificate." }, { status: 400 });
       const extension = isPdf ? "pdf" : "jpg";
       const contentType = isPdf ? "application/pdf" : "image/jpeg";
       uploadedStoneCertificatePath = `${accountId}/${randomUUID()}.${extension}`;
       const { error } = await admin.storage.from("stone-certificates").upload(uploadedStoneCertificatePath, Buffer.from(certificateBytes), { contentType });
-      if (error) return NextResponse.json({ error: "The stone certificate could not be uploaded." }, { status: 503 });
+      if (error) return NextResponse.json({ error: "The produce quality certificate could not be uploaded." }, { status: 503 });
       stoneCertificatePath = uploadedStoneCertificatePath;
     }
     const imageData = typeof body.imageData === "string" ? body.imageData : "";
@@ -363,7 +363,7 @@ export async function POST(request: Request) {
     } else if (draft?.image_path) imagePath = draft.image_path;
     if (!imagePath) {
       if (uploadedStoneCertificatePath) await admin.storage.from("stone-certificates").remove([uploadedStoneCertificatePath]);
-      return NextResponse.json({ error: "Choose a mineral photo before submitting." }, { status: 400 });
+      return NextResponse.json({ error: "Choose a product photo before submitting." }, { status: 400 });
     }
     const galleryPaths = [...retainedGalleryPaths];
     for (const rawImage of galleryImageData as string[]) {
@@ -403,18 +403,22 @@ export async function POST(request: Request) {
     const mineralName = text(values, "mineral_name", 120);
     const weight = text(values, "weight", 80);
     const unit = text(values, "unit", 10);
-    const color = text(values, "color", 100);
-    const shape = text(values, "shape", 10);
-    const quality = text(values, "quality", 200);
     const offer = positiveNumber(values, "offer");
     const currency = text(values, "currency", 3);
     const buyerName = text(values, "buyer_name", 120);
     const location = text(values, "location", 200);
     const email = text(values, "email", 254);
     const phone = text(values, "phone", 40);
-    if (!mineralName || !weight || !["carats", "g", "kg", "tons"].includes(unit ?? "") || !color || !["Cut", "Uncut"].includes(shape ?? "") || !quality || !offer || !["TZS", "USD"].includes(currency ?? "") || !buyerName || !location || !validEmail(email) || !phone) {
+    const optionalVariety = typeof values.color === "string" ? values.color.trim() : "";
+    const optionalGrade = typeof values.quality === "string" ? values.quality.trim() : "";
+    const shape = "Uncut";
+    const quality = optionalGrade || "Not specified";
+    if (!mineralName || !weight || !["kg", "tons"].includes(unit ?? "") ||
+      optionalVariety.length > 100 || optionalGrade.length > 200 ||
+      !offer || !["TZS", "USD"].includes(currency ?? "") || !buyerName || !location || !validEmail(email) || !phone) {
       return NextResponse.json({ error: "Check the buyer request details and try again." }, { status: 400 });
     }
+    const color = optionalVariety;
     rowValues = {
       ...common, mineral_name: mineralName, weight, unit, color, shape, quality, offer, currency,
       buyer_name: buyerName, location, email, phone,

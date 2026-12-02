@@ -72,8 +72,8 @@ export async function GET(request: Request) {
         signInUrl.searchParams.set("returnTo", "orders");
         await sendGmailEmail({
           to: buyer.email,
-          subject: `New private mineral offer from ${seller?.username ?? "a Madinimarket seller"}`,
-          text: `Hello ${buyer.display_name ?? "buyer"},\n\n${seller?.username ?? "A seller"} has sent you a private offer for ${offer.mineral_name}. The total price is ${offer.currency} ${Number(offer.total_price).toLocaleString()}.\n\nSign in to review the mineral details and certificate (if provided), then accept or decline the offer. Accepting does not charge you; you will still confirm checkout details and submit payment proof for admin verification.\n\n${signInUrl.toString()}\n\nMadinimarket`,
+          subject: `New private produce offer from ${seller?.username ?? "a Mazaomarket seller"}`,
+          text: `Hello ${buyer.display_name ?? "buyer"},\n\n${seller?.username ?? "A seller"} has sent you a private offer for ${offer.mineral_name}. The total price is ${offer.currency} ${Number(offer.total_price).toLocaleString()}.\n\nSign in to review the product details and quality certificate (if provided), then accept or decline the offer. Accepting does not charge you; you will still confirm checkout details and submit payment proof for admin verification.\n\n${signInUrl.toString()}\n\nMazaomarket`,
         });
         const { error: sentUpdateError } = await admin.from("marketplace_private_offers")
           .update({
@@ -117,7 +117,7 @@ export async function GET(request: Request) {
         await sendGmailEmail({
           to: item.seller_email,
           subject: `Availability request expired for order ${order.control_number}`,
-          text: `The availability response deadline (${responseDeadline} Tanzania time) passed for ${item.mineral_name} in order ${order.control_number}. This order item was cancelled for the buyer, and the listing has been released back to the public market for other buyers.\n\nMadinimarket`,
+          text: `The availability response deadline (${responseDeadline} Tanzania time) passed for ${item.mineral_name} in order ${order.control_number}. This order item was cancelled for the buyer, and the listing has been released back to the public market for other buyers.\n\nMazaomarket`,
         });
         const { error } = await admin.from("marketplace_order_items")
           .update({ seller_availability_timeout_email_sent_at: new Date().toISOString() })
@@ -171,7 +171,7 @@ export async function GET(request: Request) {
 
       const isUnavailable = item.status === "unavailable" && !item.availability_expired_at;
       const statusText = isUnavailable
-        ? "The seller confirmed that this mineral is unavailable, so it has been removed from the public market."
+        ? "The seller confirmed that this product is unavailable, so it has been removed from the public market."
         : "The seller did not respond before the deadline. This item has been cancelled for you and released back to the market for other buyers.";
       const orderNextStep = order.payment_status === "awaiting_payment"
         ? "You can proceed with payment for the other confirmed items shown in My orders."
@@ -182,7 +182,7 @@ export async function GET(request: Request) {
         await sendGmailEmail({
           to: order.buyer_email,
           subject: `Availability update for ${item.mineral_name} · order ${order.control_number}`,
-          text: `Hello ${order.buyer_name},\n\n${statusText}\n\nNo payment is due for this item. ${orderNextStep}\n\nView your order history in My orders.\n\nMadinimarket`,
+          text: `Hello ${order.buyer_name},\n\n${statusText}\n\nNo payment is due for this item. ${orderNextStep}\n\nView your order history in My orders.\n\nMazaomarket`,
         });
         const { error: sentUpdateError } = await admin.from("marketplace_order_items")
           .update({
@@ -218,7 +218,7 @@ export async function GET(request: Request) {
         await sendGmailEmail({
           to: order.buyer_email,
           subject: `Your order ${order.control_number} is ready for payment`,
-          text: `Hello ${order.buyer_name},\n\nOrder ${order.control_number} is ready for payment. Its items are reserved until ${paymentDeadline} Tanzania time. Sign in to My orders and submit your payment reference before then.\n\nMadinimarket`,
+          text: `Hello ${order.buyer_name},\n\nOrder ${order.control_number} is ready for payment. Its items are reserved until ${paymentDeadline} Tanzania time. Sign in to My orders and submit your payment reference before then.\n\nMazaomarket`,
         });
         const { error } = await admin.from("marketplace_orders")
           .update({ payment_ready_email_sent_at: new Date().toISOString() }).eq("id", order.id).is("payment_ready_email_sent_at", null);
@@ -239,7 +239,7 @@ export async function GET(request: Request) {
         await sendGmailEmail({
           to: order.buyer_email,
           subject: `Payment verified for order ${order.control_number}`,
-          text: `Hello ${order.buyer_name},\n\nYour payment for order ${order.control_number} has been verified. Sellers have been asked to dispatch your available items. Follow shipping information in My orders.\n\nMadinimarket`,
+          text: `Hello ${order.buyer_name},\n\nYour payment for order ${order.control_number} has been verified. Sellers have been asked to dispatch your available items. Follow shipping information in My orders.\n\nMazaomarket`,
         });
         const { error } = await admin.from("marketplace_orders")
           .update({ buyer_payment_verified_email_sent_at: new Date().toISOString() }).eq("id", order.id).is("buyer_payment_verified_email_sent_at", null);
@@ -260,7 +260,7 @@ export async function GET(request: Request) {
         await sendGmailEmail({
           to: order.buyer_email,
           subject: `Payment window closed for order ${order.control_number}`,
-          text: `Hello ${order.buyer_name},\n\nThe two-hour payment window for order ${order.control_number} has ended. The order is expired and unpaid items have been released back to the market. Add the minerals to a new order if they are still available.\n\nMadinimarket`,
+          text: `Hello ${order.buyer_name},\n\nThe two-hour payment window for order ${order.control_number} has ended. The order is expired and unpaid items have been released back to the market. Add the products to a new order if they are still available.\n\nMazaomarket`,
         });
         const { error } = await admin.from("marketplace_orders")
           .update({ buyer_expired_email_sent_at: new Date().toISOString() }).eq("id", order.id).is("buyer_expired_email_sent_at", null);
@@ -299,7 +299,7 @@ export async function GET(request: Request) {
         await sendGmailEmail({
           to: item.seller_email,
           subject: `Payment verified: dispatch order ${order.control_number}`,
-          text: `Payment for order ${order.control_number} is verified. Dispatch ${item.mineral_name} (${item.weight} ${item.unit}) and record courier tracking in My orders.\n\nBuyer: ${order.buyer_name}\nPhone: ${order.buyer_phone}\nDelivery: ${order.delivery_address}, ${order.delivery_district}, ${order.delivery_region}, ${order.delivery_country}\nSeller payout (excluding Madinimarket fee): ${item.currency} ${Number(item.seller_amount).toLocaleString()}\n\nThe buyer email is intentionally not included. Sign in at ${getPublicAppUrl()}.`,
+          text: `Payment for order ${order.control_number} is verified. Dispatch ${item.mineral_name} (${item.weight} ${item.unit}) and record courier tracking in My orders.\n\nBuyer: ${order.buyer_name}\nPhone: ${order.buyer_phone}\nDelivery: ${order.delivery_address}, ${order.delivery_district}, ${order.delivery_region}, ${order.delivery_country}\nSeller payout (excluding Mazaomarket fee): ${item.currency} ${Number(item.seller_amount).toLocaleString()}\n\nThe buyer email is intentionally not included. Sign in at ${getPublicAppUrl()}.`,
         });
         const { error } = await admin.from("marketplace_order_items")
           .update({ dispatch_email_sent_at: new Date().toISOString() }).eq("id", item.id).is("dispatch_email_sent_at", null);
@@ -327,7 +327,7 @@ export async function GET(request: Request) {
         await sendGmailEmail({
           to: order.buyer_email,
           subject: `A shipment from order ${order.control_number} has been sent`,
-          text: `Hello ${order.buyer_name},\n\nA shipment from order ${order.control_number} has been sent via ${item.shipping_carrier ?? "the seller's carrier"}${item.tracking_number ? ` (tracking ${item.tracking_number})` : ""}. Sign in to My orders to follow the status and confirm receipt after the administrator confirms carrier delivery.\n\nMadinimarket`,
+          text: `Hello ${order.buyer_name},\n\nA shipment from order ${order.control_number} has been sent via ${item.shipping_carrier ?? "the seller's carrier"}${item.tracking_number ? ` (tracking ${item.tracking_number})` : ""}. Sign in to My orders to follow the status and confirm receipt after the administrator confirms carrier delivery.\n\nMazaomarket`,
         });
         const { error } = item.shipping_carrier && item.tracking_number && item.seller_id
           ? await admin.from("marketplace_order_items").update({ buyer_shipped_email_sent_at: new Date().toISOString() })
@@ -365,7 +365,7 @@ export async function GET(request: Request) {
         await sendGmailEmail({
           to: order.buyer_email,
           subject: `Delivery recorded for a shipment from order ${order.control_number}`,
-          text: `Hello ${order.buyer_name},\n\nCarrier delivery was confirmed for a shipment from order ${order.control_number}. Sign in to My orders to confirm receipt for this tracking number or open an item-level dispute. If you do not confirm or dispute, seller payout becomes due seven days after delivery confirmation.\n\nMadinimarket`,
+          text: `Hello ${order.buyer_name},\n\nCarrier delivery was confirmed for a shipment from order ${order.control_number}. Sign in to My orders to confirm receipt for this tracking number or open an item-level dispute. If you do not confirm or dispute, seller payout becomes due seven days after delivery confirmation.\n\nMazaomarket`,
         });
         const { error } = item.shipping_carrier && item.tracking_number && item.seller_id
           ? await admin.from("marketplace_order_items").update({ buyer_delivered_email_sent_at: new Date().toISOString() })
@@ -397,7 +397,7 @@ export async function GET(request: Request) {
         await sendGmailEmail({
           to: item.seller_email,
           subject: `Seller payout due for order ${order.control_number}`,
-          text: `Seller payout for your item in order ${order.control_number} is due. The amount excludes the Madinimarket fee: ${item.currency} ${Number(item.seller_amount).toLocaleString()}. The administrator will transfer it outside the app and record the transaction reference.\n\nMadinimarket`,
+          text: `Seller payout for your item in order ${order.control_number} is due. The amount excludes the Mazaomarket fee: ${item.currency} ${Number(item.seller_amount).toLocaleString()}. The administrator will transfer it outside the app and record the transaction reference.\n\nMazaomarket`,
         });
         const { error } = await admin.from("marketplace_order_items")
           .update({ payout_due_email_sent_at: new Date().toISOString() }).eq("id", item.id).is("payout_due_email_sent_at", null);

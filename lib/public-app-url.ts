@@ -17,12 +17,12 @@ export function getPublicAppUrl() {
   try {
     parsedUrl = new URL(configuredUrl);
   } catch {
-    console.warn("NEXT_PUBLIC_APP_URL is invalid; using the canonical Madinimarket URL.");
+    console.warn("NEXT_PUBLIC_APP_URL is invalid; using the canonical Mazaomarket URL.");
     return canonicalAppUrl;
   }
 
   if (parsedUrl.protocol !== "https:" || isLoopbackHostname(parsedUrl.hostname)) {
-    console.warn("NEXT_PUBLIC_APP_URL must be a public HTTPS URL; using the canonical Madinimarket URL.");
+    console.warn("NEXT_PUBLIC_APP_URL must be a public HTTPS URL; using the canonical Mazaomarket URL.");
     return canonicalAppUrl;
   }
 

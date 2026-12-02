@@ -5,7 +5,7 @@ import { FormEvent, useState } from "react";
 import { calculateListingPrice } from "@/lib/listing-pricing";
 
 type Currency = "TZS" | "USD";
-type Unit = "carats" | "g" | "kg" | "tons";
+type Unit = "kg" | "tons";
 
 export type PrivateOfferDetails = {
   requestId: number;
@@ -35,7 +35,7 @@ export type FinalizedOfferDetails = {
 
 async function encodeCertificate(file: File) {
   if (file.size > 10 * 1024 * 1024 || !["application/pdf", "image/jpeg", "image/png"].includes(file.type)) {
-    throw new Error("Choose a PDF, JPG, or PNG mineral certificate smaller than 10 MB.");
+    throw new Error("Choose a PDF, JPG, or PNG produce quality certificate smaller than 10 MB.");
   }
   const bytes = await file.arrayBuffer();
   let binary = "";
@@ -48,7 +48,7 @@ async function encodeCertificate(file: File) {
 
 async function encodeMineralPhoto(file: File) {
   if (file.size > 5 * 1024 * 1024 || !["image/jpeg", "image/png"].includes(file.type)) {
-    throw new Error("Choose a JPG or PNG mineral photo smaller than 5 MB.");
+    throw new Error("Choose a JPG or PNG product photo smaller than 5 MB.");
   }
   const bitmap = await createImageBitmap(file);
   const side = 800;
@@ -102,28 +102,28 @@ export function FinalizePrivateOfferForm({
       stoneWeightUnit: listingType === "batch" ? String(values.get("stoneWeightUnit") ?? "") : null,
       color: String(values.get("color") ?? ""),
       shape: String(values.get("shape") ?? ""),
-      quality: String(values.get("quality") ?? ""),
+      quality: String(values.get("quality") ?? "").trim() || "Not specified",
       country: String(values.get("country") ?? ""),
       region: String(values.get("region") ?? ""),
       district: String(values.get("district") ?? ""),
     });
   };
   return <form className="account-form private-offer-form" onSubmit={submit}>
-    <label>Mineral name<input name="mineralName" required maxLength={120} defaultValue={offer.mineralName} /></label>
+    <label>Product name<input name="mineralName" required maxLength={120} defaultValue={offer.mineralName} /></label>
     <div className="form-row">
-      <label>Listing type<select value={listingType} onChange={(event) => setListingType(event.target.value as "single" | "batch")}><option value="single">Single stone</option><option value="batch">Batch</option></select></label>
-      <label>Total weight<input name="weight" type="number" min="0.001" step="any" required defaultValue={offer.weight} /></label>
-      <label>Unit<select name="unit" defaultValue={offer.unit}><option value="carats">Carats</option><option value="g">Grams</option><option value="kg">Kilograms</option><option value="tons">Tons</option></select></label>
+      <label>Listing type<select value={listingType} onChange={(event) => setListingType(event.target.value as "single" | "batch")}><option value="single">Single lot</option><option value="batch">Bulk lot</option></select></label>
+      <label>Total quantity<input name="weight" type="number" min="0.001" step="any" required defaultValue={offer.weight} /></label>
+      <label>Unit<select name="unit" defaultValue={offer.unit}><option value="kg">Kilograms</option><option value="tons">Tons</option></select></label>
     </div>
     {listingType === "batch" && <div className="form-row">
-      <label>Smallest stone<input name="smallestStoneWeight" type="number" min="0.001" step="any" required defaultValue={offer.smallestStoneWeight ?? ""} /></label>
-      <label>Largest stone<input name="largestStoneWeight" type="number" min="0.001" step="any" required defaultValue={offer.largestStoneWeight ?? ""} /></label>
-      <label>Stone weight unit<select name="stoneWeightUnit" defaultValue={offer.stoneWeightUnit ?? "carats"}><option value="carats">Carats</option><option value="g">Grams</option><option value="kg">Kilograms</option></select></label>
+      <label>Smallest package weight (kg)<input name="smallestStoneWeight" type="number" min="0.001" step="any" required defaultValue={offer.smallestStoneWeight ?? ""} /></label>
+      <label>Largest package weight (kg)<input name="largestStoneWeight" type="number" min="0.001" step="any" required defaultValue={offer.largestStoneWeight ?? ""} /></label>
+      <input type="hidden" name="stoneWeightUnit" value="kg" />
     </div>}
     <div className="form-row">
-      <label>Color<input name="color" required maxLength={100} defaultValue={offer.color} /></label>
-      <label>Shape<select name="shape" defaultValue={offer.shape}><option value="Cut">Cut</option><option value="Uncut">Uncut</option></select></label>
-      <label>Quality<input name="quality" required maxLength={200} defaultValue={offer.quality} /></label>
+      <label>Variety (optional)<input name="color" maxLength={100} defaultValue={offer.color} /></label>
+      <label>Grade (optional)<input name="quality" maxLength={200} defaultValue={offer.quality === "Not specified" ? "" : offer.quality} /></label>
+      <input type="hidden" name="shape" value="Uncut" />
     </div>
     <div className="form-row">
       <label>Country<input name="country" required maxLength={100} defaultValue={offer.country} /></label>
@@ -131,7 +131,7 @@ export function FinalizePrivateOfferForm({
       <label>District<input name="district" required maxLength={100} defaultValue={offer.district} /></label>
     </div>
     <p className="commerce-note">The accepted seller price and currency are locked and cannot be changed here.</p>
-    <button className="button button-dark" type="submit" disabled={submitting}>{submitting ? "Confirming details…" : "Confirm final mineral details"}</button>
+    <button className="button button-dark" type="submit" disabled={submitting}>{submitting ? "Confirming details…" : "Confirm final product details"}</button>
   </form>;
 }
 
@@ -155,7 +155,7 @@ export default function PrivateOfferForm({
     const values = new FormData(event.currentTarget);
     const photo = values.get("image");
     if (!(photo instanceof File)) {
-      setPhotoError("Attach a mineral photo to your offer.");
+      setPhotoError("Attach a product photo to your offer.");
       return;
     }
     setPreparingPhoto(true);
@@ -180,7 +180,7 @@ export default function PrivateOfferForm({
         stoneWeightUnit: listingType === "batch" ? String(values.get("stoneWeightUnit") ?? "") : null,
         color: String(values.get("color") ?? ""),
         shape: String(values.get("shape") ?? ""),
-        quality: String(values.get("quality") ?? ""),
+        quality: String(values.get("quality") ?? "").trim() || "Not specified",
         country: String(values.get("country") ?? ""),
         region: String(values.get("region") ?? ""),
         district: String(values.get("district") ?? ""),
@@ -190,7 +190,7 @@ export default function PrivateOfferForm({
         certificateData,
       });
     } catch (error) {
-      setPhotoError(error instanceof Error ? error.message : "Could not prepare the mineral photo.");
+      setPhotoError(error instanceof Error ? error.message : "Could not prepare the product photo.");
     } finally {
       setPreparingPhoto(false);
     }
@@ -207,32 +207,32 @@ export default function PrivateOfferForm({
 
   return (
     <form className="account-form private-offer-form" onSubmit={submit}>
-      <label>Mineral name<input name="mineralName" required maxLength={120} /></label>
+      <label>Product name<input name="mineralName" required maxLength={120} /></label>
       <div className="form-row">
-        <label>Listing type<select value={listingType} onChange={(event) => setListingType(event.target.value as "single" | "batch")}><option value="single">Single stone</option><option value="batch">Batch</option></select></label>
-        <label>Total weight<input name="weight" type="number" min="0.001" step="any" required /></label>
-        <label>Unit<select name="unit" defaultValue="carats"><option value="carats">Carats</option><option value="g">Grams</option><option value="kg">Kilograms</option><option value="tons">Tons</option></select></label>
+        <label>Listing type<select value={listingType} onChange={(event) => setListingType(event.target.value as "single" | "batch")}><option value="single">Single lot</option><option value="batch">Bulk lot</option></select></label>
+        <label>Total quantity<input name="weight" type="number" min="0.001" step="any" required /></label>
+        <label>Unit<select name="unit" defaultValue="kg"><option value="kg">Kilograms</option><option value="tons">Tons</option></select></label>
       </div>
       {listingType === "batch" && <div className="form-row">
-        <label>Smallest stone<input name="smallestStoneWeight" type="number" min="0.001" step="any" required /></label>
-        <label>Largest stone<input name="largestStoneWeight" type="number" min="0.001" step="any" required /></label>
-        <label>Stone weight unit<select name="stoneWeightUnit" defaultValue="carats"><option value="carats">Carats</option><option value="g">Grams</option><option value="kg">Kilograms</option></select></label>
+        <label>Smallest package weight (kg)<input name="smallestStoneWeight" type="number" min="0.001" step="any" required /></label>
+        <label>Largest package weight (kg)<input name="largestStoneWeight" type="number" min="0.001" step="any" required /></label>
+        <input type="hidden" name="stoneWeightUnit" value="kg" />
       </div>}
       <div className="form-row">
-        <label>Color<input name="color" required maxLength={100} /></label>
-        <label>Shape<select name="shape" defaultValue="Cut"><option value="Cut">Cut</option><option value="Uncut">Uncut</option></select></label>
-        <label>Quality<input name="quality" required maxLength={200} /></label>
+        <label>Variety (optional)<input name="color" maxLength={100} /></label>
+        <label>Grade (optional)<input name="quality" maxLength={200} /></label>
+        <input type="hidden" name="shape" value="Uncut" />
       </div>
       <div className="form-row">
         <label>Country<input name="country" required maxLength={100} /></label>
         <label>Region<input name="region" required maxLength={100} /></label>
         <label>District<input name="district" required maxLength={100} /></label>
       </div>
-      <label>Mineral photo<input name="image" type="file" accept="image/jpeg,image/png" required /><small>JPG or PNG · square crop · max 5 MB</small></label>
-      <label>Seller mineral certificate <small>(optional — shown privately to buyer and seller)</small><input name="certificate" type="file" accept="application/pdf,image/jpeg,image/png" /><small>PDF, JPG, or PNG · max 10 MB</small></label>
+      <label>Product photo<input name="image" type="file" accept="image/jpeg,image/png" required /><small>JPG or PNG · square crop · max 5 MB</small></label>
+      <label>Produce quality certificate <small>(optional — shown privately to buyer and seller)</small><input name="certificate" type="file" accept="application/pdf,image/jpeg,image/png" /><small>PDF, JPG, or PNG · max 10 MB</small></label>
       <label className="private-offer-availability-confirmation">
         <input name="availabilityConfirmed" type="checkbox" required />
-        I confirm this mineral is currently available and I will honor this offer during the buyer’s payment window.
+        I confirm this product is currently available and I will honor this offer during the buyer’s payment window.
       </label>
       {photoError && <p className="commerce-warning" role="alert">{photoError}</p>}
       <div className="form-row">
@@ -241,7 +241,7 @@ export default function PrivateOfferForm({
       </div>
       {price && <p className="private-offer-price-preview">
         Your price: <strong>{formatAmount(price.sellerPrice)}</strong>
-        <span> · Madinimarket fee: {formatAmount(price.platformFeeAmount)} · Buyer total: {formatAmount(price.marketPrice)}.</span>
+        <span> · Mazaomarket fee: {formatAmount(price.platformFeeAmount)} · Buyer total: {formatAmount(price.marketPrice)}.</span>
       </p>}
       <button className="button button-dark" type="submit" disabled={submitting || preparingPhoto}>{preparingPhoto ? "Preparing photo…" : submitting ? "Sending offer…" : "Send private offer"}</button>
     </form>

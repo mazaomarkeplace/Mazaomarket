@@ -99,11 +99,11 @@ export async function PUT(request: Request) {
     !requestedGalleryPaths.every((path) => typeof path === "string" && path.startsWith(`${accountId}/`) && !path.includes("..")) ||
     !Array.isArray(galleryImageData) || galleryImageData.length + requestedGalleryPaths.length > 2 ||
     !galleryImageData.every((image) => typeof image === "string")) {
-    return NextResponse.json({ error: "Choose up to two valid additional mineral photos." }, { status: 400 });
+    return NextResponse.json({ error: "Choose up to two valid additional product photos." }, { status: 400 });
   }
   const imageGalleryPaths = [...requestedGalleryPaths] as string[];
   if (new Set(imageGalleryPaths).size !== imageGalleryPaths.length) {
-    return NextResponse.json({ error: "Choose up to two different additional mineral photos." }, { status: 400 });
+    return NextResponse.json({ error: "Choose up to two different additional product photos." }, { status: 400 });
   }
   if (kind !== "seller" && (requestedGalleryPaths.length || galleryImageData.length)) {
     return NextResponse.json({ error: "Buyer requests cannot include photos." }, { status: 400 });

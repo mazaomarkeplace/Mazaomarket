@@ -16,7 +16,7 @@ export async function GET() {
       updatedAt: data.listing_fee_updated_at,
     }, { headers: { "Cache-Control": "no-store" } });
   } catch {
-    return NextResponse.json({ error: "Could not load mineral listing fee settings." }, { status: 503 });
+    return NextResponse.json({ error: "Could not load produce listing fee settings." }, { status: 503 });
   }
 }
 
@@ -62,6 +62,6 @@ export async function PATCH(request: Request) {
       updatedAt: data.listing_fee_updated_at,
     }, { headers: { "Cache-Control": "no-store" } });
   } catch {
-    return NextResponse.json({ error: "Could not update the mineral listing fee." }, { status: 503 });
+    return NextResponse.json({ error: "Could not update the produce listing fee." }, { status: 503 });
   }
 }
