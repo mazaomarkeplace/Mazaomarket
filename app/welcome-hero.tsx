@@ -40,7 +40,7 @@ export default function WelcomeHero({
 }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [rotationPaused, setRotationPaused] = useState(false);
-  const [previewActionTrackWidth, setPreviewActionTrackWidth] = useState<number | null>(null);
+  const [previewActionTrackSize, setPreviewActionTrackSize] = useState<{ width: number; height: number } | null>(null);
   const heroRef = useRef<HTMLElement>(null);
   const slides = settings.slides;
   const activeSlide = slides.length > 0 ? slides[activeIndex % slides.length] : undefined;
@@ -152,24 +152,45 @@ export default function WelcomeHero({
     const copy = hero?.querySelector<HTMLElement>(".market-welcome-copy");
     if (!hero || !copy) return;
 
-    const updateActionTrackWidth = () => {
+    const updateActionTrackSize = () => {
       const viewportWidth = document.documentElement.clientWidth;
-      const liveCopyWidth = window.matchMedia("(max-width: 650px)").matches
-        ? viewportWidth - 40
-        : viewportWidth - Math.max(32, Math.min(68, window.innerWidth * 0.05)) * 2;
-      setPreviewActionTrackWidth((current) => current === liveCopyWidth ? current : liveCopyWidth);
+      const viewportHeight = document.documentElement.clientHeight;
+      const mobileViewport = window.matchMedia("(max-width: 650px)").matches;
+      const horizontalInset = mobileViewport ? 20 : Math.max(32, Math.min(68, window.innerWidth * 0.05));
+      const liveCopyWidth = viewportWidth - horizontalInset * 2;
+      const compactDesktopHeader = window.matchMedia(
+        "(min-width: 651px) and (max-height: 1000px)",
+      ).matches;
+      const headerHeight = window.matchMedia("(min-width: 651px)").matches
+        ? compactDesktopHeader
+          ? Math.max(52, Math.min(64, window.innerHeight * 0.075))
+          : 76
+        : 64;
+      const liveHeroHeight = settings.heightMode === "full-screen"
+        ? viewportHeight
+        : settings.heightMode === "fit-screen"
+          ? Math.max(mobileViewport ? 464 : 360, viewportHeight - (mobileViewport ? 135 : headerHeight))
+          : mobileViewport
+            ? 464
+            : Math.max(360, Math.min(470, window.innerWidth * 0.39));
+      const liveCopyHeight = liveHeroHeight - (mobileViewport ? 110 : horizontalInset * 2);
+      setPreviewActionTrackSize((current) =>
+        current?.width === liveCopyWidth && current.height === liveCopyHeight
+          ? current
+          : { width: liveCopyWidth, height: liveCopyHeight },
+      );
     };
 
-    updateActionTrackWidth();
-    const observer = new ResizeObserver(updateActionTrackWidth);
+    updateActionTrackSize();
+    const observer = new ResizeObserver(updateActionTrackSize);
     observer.observe(hero);
     observer.observe(copy);
-    window.addEventListener("resize", updateActionTrackWidth);
+    window.addEventListener("resize", updateActionTrackSize);
     return () => {
       observer.disconnect();
-      window.removeEventListener("resize", updateActionTrackWidth);
+      window.removeEventListener("resize", updateActionTrackSize);
     };
-  }, [preview, previewMobile]);
+  }, [preview, previewMobile, settings.heightMode]);
 
   return <section
     ref={heroRef}
@@ -215,8 +236,8 @@ export default function WelcomeHero({
       </div>
       <div
         className="market-welcome-action-track"
-        style={preview && !previewMobile && previewActionTrackWidth !== null
-          ? { width: `${previewActionTrackWidth}px` }
+        style={preview && !previewMobile && previewActionTrackSize
+          ? { width: `${previewActionTrackSize.width}px`, height: `${previewActionTrackSize.height}px` }
           : undefined}
       >
         <div className="market-welcome-action market-welcome-sell-action">
