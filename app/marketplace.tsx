@@ -3,7 +3,7 @@
 import { ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, Eye, EyeOff, Menu, Plus, RefreshCw, Search, ShieldCheck, Wheat, X } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { FormEvent, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { FormEvent, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import type { Session } from "@supabase/supabase-js";
 
@@ -27,6 +27,7 @@ import { clearWebsiteSessionToken, fetchWithWebsiteSession, getWebsiteSessionTok
 import { applyVisibleTranslations, type Language, type TranslationPair } from "@/lib/translations";
 import { calculateListingPrice } from "@/lib/listing-pricing";
 import { MARKET_TIME_ZONE, type MarketHoursSchedule } from "@/lib/market-hours";
+import { isTanzaniaNinFormat } from "@/lib/tanzania-nin";
 import { isStaffPermission, STAFF_PERMISSION_OPTIONS, type StaffPermission } from "@/lib/staff-permissions";
 import type { SalesLedgerTrendReport } from "@/lib/ledger-report";
 import { parsePublicWelcomeHeroSettings, type WelcomeHeroSettings } from "@/lib/welcome-hero";
@@ -103,7 +104,7 @@ type AccountWantedRequest = {
   can_manage: boolean;
   manage_block_reason?: string | null;
 };
-type WebsiteAccount = { id: string; display_name: string; username: string; email?: string; phone?: string | null; is_active: boolean; created_at: string; bank_name: string | null; bank_account_number: string | null; bank_account_holder_name: string | null; bank_info_added_at: string | null; bank_info_edit_unlocked: boolean; listings: SubmissionCounts; buying_requests: SubmissionCounts; subscription: { months: number; starts_at: string; expires_at: string } | null };
+type WebsiteAccount = { id: string; display_name: string; username: string; email?: string; phone?: string | null; nin?: string | null; is_active: boolean; created_at: string; bank_name: string | null; bank_account_number: string | null; bank_account_holder_name: string | null; bank_info_added_at: string | null; bank_info_edit_unlocked: boolean; listings: SubmissionCounts; buying_requests: SubmissionCounts; subscription: { months: number; starts_at: string; expires_at: string } | null };
 type SubmissionCounts = { total: number; pending: number; approved: number; rejected: number };
 type WebsiteDraft = { kind: "seller" | "buyer"; payload: Record<string, string | number>; image_path: string | null; image_url?: string; image_gallery_paths?: string[]; image_gallery_urls?: string[]; updated_at: string };
 type SalesLedgerTotals = Record<Currency, { transactions: number; grossSales: number; sellerAmount: number; marketplaceFee: number; subscriptionRevenue: number }>;
@@ -119,14 +120,164 @@ type SubscriptionPlan = { id: string; months: number; price_tzs: string; price_u
 type SubscriptionPaymentMethod = { method: string; accountNumber: string };
 type AccountSubscription = { id: string; website_user_id?: string; plan_id: string | null; months: number; currency: Currency; amount: string; status: "pending" | "active" | "expired" | "rejected"; requested_at: string; starts_at: string | null; expires_at: string | null; paid_at: string | null; payment_reference?: string | null; payment_receipt_url?: string | null; review_note?: string | null; account?: { display_name: string; username: string; email: string } | null };
 type EditingSubmission = { kind: "seller"; item: Seller } | { kind: "buyer"; item: Buyer } | null;
-type Dialog = "create" | "signin" | "forgot-password" | "sell" | "buy" | "review" | "submissions" | "subscription" | "my-market-produce" | "my-wanted-produce" | "my-licenses" | "commerce" | "bank-information" | "private-offer" | "certificate-ready" | "support" | "signout" | null;
+type Dialog = "create" | "signin" | "forgot-password" | "nin-required" | "sell" | "buy" | "review" | "submissions" | "subscription" | "my-market-produce" | "my-wanted-produce" | "my-licenses" | "commerce" | "bank-information" | "private-offer" | "certificate-ready" | "support" | "signout" | null;
 
 const SELLERS_STORAGE_KEY = "mazaomarket:sellers:v1";
 const BUYERS_STORAGE_KEY = "mazaomarket:buyers:v1";
 const USER_STORAGE_KEY = "mazaomarket:user:v1";
 const SALES_LEDGER_PAGE_SIZE = 25;
+const MARKETPLACE_PAGE_SIZE = 24;
 const PRODUCE_CHART_COLORS = ["#2f5944", "#b6ca7a", "#ba634e", "#8298ad", "#d0a858", "#735d89", "#528e87", "#ba8297", "#7d8760", "#aa7150"];
 const signedProduceImageUrls = new Map<string, { url: string; expiresAt: number }>();
+
+type MarketplacePageOptions = {
+  sellerOffset?: number | null;
+  buyerOffset?: number | null;
+  search?: string;
+  includeAdminReviewQueue?: boolean;
+};
+
+type MarketplacePage = {
+  sellers: Seller[];
+  buyers: Buyer[];
+  sellerHasMore: boolean;
+  buyerHasMore: boolean;
+  sellerNextOffset: number;
+  buyerNextOffset: number;
+};
+
+function marketplaceSearchFilter(search: string, columns: string[]) {
+  const escaped = search
+    .replace(/\\/g, "\\\\")
+    .replace(/"/g, "\\\"")
+    .replace(/%/g, "\\%")
+    .replace(/_/g, "\\_")
+    .replace(/[\r\n]/g, " ");
+  const pattern = `"%${escaped}%"`;
+  return columns.map((column) => `${column}.ilike.${pattern}`).join(",");
+}
+
+function ProduceSearchInput({
+  id,
+  options,
+  value,
+  onChange,
+  placeholder,
+  label,
+  className = "",
+  shortcut = false,
+}: {
+  id: string;
+  options: string[];
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  label: string;
+  className?: string;
+  shortcut?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [showAll, setShowAll] = useState(true);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const listId = `${id}-options`;
+  const filteredOptions = useMemo(() => {
+    const search = value.trim().toLocaleLowerCase();
+    return showAll || !search
+      ? options
+      : options.filter((produce) => produce.toLocaleLowerCase().includes(search));
+  }, [options, showAll, value]);
+
+  const selectProduce = (produce: string) => {
+    onChange(produce);
+    setOpen(false);
+    setShowAll(false);
+    setActiveIndex(-1);
+  };
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Escape") {
+      setOpen(false);
+      setActiveIndex(-1);
+    } else if (event.key === "ArrowDown") {
+      event.preventDefault();
+      if (!open) {
+        setShowAll(true);
+        setOpen(true);
+      } else {
+        setActiveIndex((index) => Math.min(index + 1, filteredOptions.length - 1));
+      }
+    } else if (event.key === "ArrowUp" && open && filteredOptions.length) {
+      event.preventDefault();
+      setActiveIndex((index) => Math.max(index - 1, 0));
+    } else if (event.key === "Enter" && open && activeIndex >= 0) {
+      event.preventDefault();
+      const produce = filteredOptions[activeIndex];
+      if (produce) selectProduce(produce);
+    }
+  };
+
+  return <div
+    className={`header-search produce-search ${className}`}
+    ref={rootRef}
+    onBlur={(event) => {
+      if (!(event.relatedTarget instanceof Node) || !rootRef.current?.contains(event.relatedTarget)) setOpen(false);
+    }}
+  >
+    <Search size={17} aria-hidden="true" />
+    <input
+      id={id}
+      role="combobox"
+      aria-autocomplete="list"
+      aria-expanded={open}
+      aria-controls={listId}
+      aria-activedescendant={activeIndex >= 0 ? `${id}-option-${activeIndex}` : undefined}
+      aria-label={label}
+      value={value}
+      onChange={(event) => {
+        onChange(event.target.value);
+        setShowAll(false);
+        setOpen(true);
+        setActiveIndex(-1);
+      }}
+      onFocus={() => { setShowAll(true); setOpen(true); setActiveIndex(-1); }}
+      onClick={() => { setShowAll(true); setOpen(true); setActiveIndex(-1); }}
+      onKeyDown={handleKeyDown}
+      placeholder={placeholder}
+    />
+    <button
+      type="button"
+      className="produce-search-toggle"
+      aria-label={open ? "Close produce list" : "Show produce list"}
+      aria-expanded={open}
+      aria-controls={listId}
+      onPointerDown={(event) => event.preventDefault()}
+      onClick={() => {
+        if (open) {
+          setOpen(false);
+          setActiveIndex(-1);
+        } else {
+          setShowAll(true);
+          setOpen(true);
+        }
+      }}
+    ><ChevronDown size={16} aria-hidden="true" /></button>
+    {shortcut && <kbd>/</kbd>}
+    {open && <div className="produce-search-options" id={listId} role="listbox" aria-label="Available produce">
+      {filteredOptions.length
+        ? filteredOptions.map((produce, index) => <button
+          type="button"
+          role="option"
+          id={`${id}-option-${index}`}
+          aria-selected={activeIndex === index}
+          className="produce-search-option"
+          key={produce}
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={() => selectProduce(produce)}
+        >{produce}</button>)
+        : <div className="produce-search-empty" role="status">No matching produce names. You can keep typing your search.</div>}
+    </div>}
+  </div>;
+}
 
 function parseProduceDistribution(value: unknown): ProduceDistribution | null {
   if (typeof value !== "object" || value === null || !("total" in value) || !("produce" in value)) return null;
@@ -434,30 +585,49 @@ async function getSignedProduceImageUrl(
   }
 }
 
-async function loadMarketplaceListings(includeOwnSubmissions = false, adminAccessToken?: string) {
+async function loadMarketplaceListings(
+  includeOwnSubmissions = false,
+  adminAccessToken?: string,
+  options: MarketplacePageOptions = {},
+): Promise<MarketplacePage> {
   const supabase = getSupabaseBrowserClient();
+  const sellerOffset = options.sellerOffset === undefined ? 0 : options.sellerOffset;
+  const buyerOffset = options.buyerOffset === undefined ? 0 : options.buyerOffset;
+  const search = options.search?.trim() ?? "";
 
-  const loadPublicSellerRows = async () => {
+  const loadPublicSellerRows = async (offset: number | null) => {
+    if (offset === null) return { rows: [], hasMore: false, nextOffset: 0 };
     const attempts = [
-      () => supabase.from("market_listing_feed").select("*").order("created_at", { ascending: false }),
-      () => supabase.from("marketplace_listings").select("*").order("created_at", { ascending: false }),
+      () => {
+        let query = supabase.from("market_listing_feed").select("*")
+          .order("created_at", { ascending: false }).order("id", { ascending: false });
+        if (search) query = query.or(marketplaceSearchFilter(search, ["produce_name", "color", "comment", "country", "region", "district"]));
+        return query.range(offset, offset + MARKETPLACE_PAGE_SIZE);
+      },
+      () => {
+        let query = supabase.from("marketplace_listings").select("*")
+          .order("created_at", { ascending: false }).order("id", { ascending: false });
+        if (search) query = query.or(marketplaceSearchFilter(search, ["produce_name", "country", "region", "district"]));
+        return query.range(offset, offset + MARKETPLACE_PAGE_SIZE);
+      },
     ];
 
-    const loadPublicRows = async () => {
-      for (const attempt of attempts) {
-        try {
-          const { data, error } = await attempt();
-          if (error) throw error;
-          return data ?? [];
-        } catch {
-          // Try the next fallback view before treating the marketplace as unavailable.
-        }
+    let fetchedRows: Awaited<ReturnType<(typeof attempts)[number]>>["data"] = null;
+    for (const attempt of attempts) {
+      try {
+        const { data, error } = await attempt();
+        if (error) throw error;
+        fetchedRows = data ?? [];
+        break;
+      } catch {
+        // Try the next fallback view before treating the marketplace as unavailable.
       }
-      return null;
-    };
-    const publicRows = await loadPublicRows();
-    if (!publicRows) return [];
-    if (publicRows.length === 0) return [];
+    }
+
+    const publicRows = (fetchedRows ?? []).slice(0, MARKETPLACE_PAGE_SIZE);
+    if (publicRows.length === 0) {
+      return { rows: [], hasMore: false, nextOffset: offset };
+    }
     const { data: reservationRows, error: reservationError } = await supabase
       .from("marketplace_listing_reservations")
       .select("listing_id, reservation_status")
@@ -466,40 +636,63 @@ async function loadMarketplaceListings(includeOwnSubmissions = false, adminAcces
     const reservationStatusByListing = new Map(
       (reservationRows ?? []).map((row) => [Number(row.listing_id), row.reservation_status as string]),
     );
-    return publicRows.map((row) => ({
-      ...row,
-      reservation_status: reservationStatusByListing.get(Number(row.id)) ?? null,
-    }));
+    return {
+      rows: publicRows.map((row) => ({
+        ...row,
+        reservation_status: reservationStatusByListing.get(Number(row.id)) ?? null,
+      })),
+      hasMore: (fetchedRows ?? []).length > MARKETPLACE_PAGE_SIZE,
+      nextOffset: offset + publicRows.length,
+    };
   };
 
-  const loadPublicBuyerRows = async () => {
+  const loadPublicBuyerRows = async (offset: number | null) => {
+    if (offset === null) return { rows: [], hasMore: false, nextOffset: 0 };
     const attempts = [
-      () => supabase.from("marketplace_buy_requests").select("*").order("created_at", { ascending: false }),
-        () => supabase.from("buy_requests").select("id, produce_name, weight, unit, color, shape, quality, offer, currency, location, status, created_at, is_active").eq("status", "approved").eq("is_active", true).order("created_at", { ascending: false }),
+      () => {
+        let query = supabase.from("marketplace_buy_requests").select("*")
+          .order("created_at", { ascending: false }).order("id", { ascending: false });
+        if (search) query = query.or(marketplaceSearchFilter(search, ["produce_name", "location"]));
+        return query.range(offset, offset + MARKETPLACE_PAGE_SIZE);
+      },
+      () => {
+        let query = supabase.from("buy_requests")
+          .select("id, produce_name, weight, unit, color, shape, quality, offer, currency, location, status, created_at, is_active")
+          .eq("status", "approved").eq("is_active", true)
+          .order("created_at", { ascending: false }).order("id", { ascending: false });
+        if (search) query = query.or(marketplaceSearchFilter(search, ["produce_name", "location"]));
+        return query.range(offset, offset + MARKETPLACE_PAGE_SIZE);
+      },
     ];
 
     for (const attempt of attempts) {
       try {
         const { data, error } = await attempt();
         if (error) throw error;
-        return data ?? [];
+        const fetchedRows = data ?? [];
+        const rows = fetchedRows.slice(0, MARKETPLACE_PAGE_SIZE);
+        return {
+          rows,
+          hasMore: fetchedRows.length > MARKETPLACE_PAGE_SIZE,
+          nextOffset: offset + rows.length,
+        };
       } catch {
         // Continue to the next fallback strategy if a public buy-request view is unavailable.
       }
     }
-    return [];
+    return { rows: [], hasMore: false, nextOffset: offset };
   };
 
   const [sellerResult, buyerResult] = await Promise.all([
-    loadPublicSellerRows(),
-    loadPublicBuyerRows(),
+    loadPublicSellerRows(sellerOffset),
+    loadPublicBuyerRows(buyerOffset),
   ]);
 
-  let sellerRows = sellerResult;
-  let buyerRows = buyerResult;
+  let sellerRows = sellerResult.rows;
+  let buyerRows = buyerResult.rows;
   const ownedSellerListingIds = new Set<number>();
   const ownedBuyerRequestIds = new Set<number>();
-  if (adminAccessToken) {
+  if (adminAccessToken && options.includeAdminReviewQueue !== false && sellerOffset === 0 && buyerOffset === 0) {
     try {
       const response = await fetch("/api/admin/review-queue", {
         headers: { Authorization: `Bearer ${adminAccessToken}` },
@@ -514,7 +707,7 @@ async function loadMarketplaceListings(includeOwnSubmissions = false, adminAcces
       // the queue endpoint is temporarily unavailable or the admin session cannot be validated.
     }
   }
-  if (includeOwnSubmissions) {
+  if (includeOwnSubmissions && sellerOffset === 0 && buyerOffset === 0) {
     try {
       const response = await fetchWithWebsiteSession("/api/website-submissions", { cache: "no-store" });
       if (response.ok) {
@@ -577,7 +770,19 @@ async function loadMarketplaceListings(includeOwnSubmissions = false, adminAcces
     email: row.email ?? "", phone: row.phone ?? "", status: row.status as SubmissionStatus, review_message: row.review_message,
     offer_enabled: row.offer_enabled === true,
   } satisfies Buyer));
-  return { sellers, buyers };
+  return {
+    sellers,
+    buyers,
+    sellerHasMore: sellerResult.hasMore,
+    buyerHasMore: buyerResult.hasMore,
+    sellerNextOffset: sellerResult.nextOffset,
+    buyerNextOffset: buyerResult.nextOffset,
+  };
+}
+
+function mergeMarketplacePage<T extends { id: number }>(fresh: T[], retained: T[]) {
+  const freshIds = new Set(fresh.map((item) => item.id));
+  return [...fresh, ...retained.filter((item) => !freshIds.has(item.id))];
 }
 
 async function loadAdminAccounts(accessToken: string): Promise<WebsiteAccount[]> {
@@ -961,6 +1166,7 @@ export default function Marketplace() {
   const [user, setUser] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [userId, setUserId] = useState("");
+  const [websiteNinRequired, setWebsiteNinRequired] = useState(false);
   const [accountOrderStatusChannel, setAccountOrderStatusChannel] = useState("");
   const [marketplaceOrdersNeedingAction, setMarketplaceOrdersNeedingAction] = useState(0);
   const [cartListingIds, setCartListingIds] = useState<Set<number>>(() => new Set());
@@ -990,6 +1196,14 @@ export default function Marketplace() {
   const [appUpdateAvailable, setAppUpdateAvailable] = useState(false);
   const appVersion = useRef<string | null>(process.env.NEXT_PUBLIC_APP_VERSION ?? null);
   const [query, setQuery] = useState("");
+  const [serverSearch, setServerSearch] = useState("");
+  const [sellerHasMore, setSellerHasMore] = useState(false);
+  const [buyerHasMore, setBuyerHasMore] = useState(false);
+  const [sellerNextOffset, setSellerNextOffset] = useState(0);
+  const [buyerNextOffset, setBuyerNextOffset] = useState(0);
+  const [marketplaceSearchLoading, setMarketplaceSearchLoading] = useState(false);
+  const marketplaceSearchRequest = useRef(0);
+  const lastMarketplaceSearch = useRef("");
   const [notice, setNotice] = useState("");
   const [sellerImagePreview, setSellerImagePreview] = useState<string | null>(null);
   const [sellerGalleryPaths, setSellerGalleryPaths] = useState<string[]>([]);
@@ -1541,12 +1755,25 @@ export default function Marketplace() {
       try {
         const response = await fetchWithWebsiteSession("/api/auth/website-session", { cache: "no-store" });
         const result = response.ok ? await response.json() : null;
-        if (!active || result?.account) return;
+        if (!active) return;
+        if (result?.account) {
+          const ninRequired = result.ninRequired === true;
+          setWebsiteNinRequired(ninRequired);
+          if (ninRequired) {
+            setRole(null);
+            setDialog("nin-required");
+          } else {
+            setRole((current) => current ?? "user");
+            setDialog((current) => current === "nin-required" ? null : current);
+          }
+          return;
+        }
         clearWebsiteSessionToken();
         setUser("");
         setDisplayName("");
         setUserId("");
         setRole(null);
+        setWebsiteNinRequired(false);
         setStaffPermissions([]);
         setStaffRoles([]);
         setActiveAdminPanel(null);
@@ -1848,19 +2075,23 @@ export default function Marketplace() {
             staffAccessCache.current = null;
             const response = await fetchWithWebsiteSession("/api/auth/website-session", { cache: "no-store" });
             const result = response.ok ? await response.json() : null;
-            hasWebsiteAccount = Boolean(result?.account);
+            const ninRequired = Boolean(result?.account && result.ninRequired);
+            hasWebsiteAccount = Boolean(result?.account && !ninRequired);
             if (!result?.account) clearWebsiteSessionToken();
             if (active) {
               setUser(result?.account?.username ?? "");
               setDisplayName(result?.account?.display_name ?? "");
               setUserId(result?.account?.id ?? "");
-              setRole(result?.account ? "user" : null);
+              setWebsiteNinRequired(ninRequired);
+              setRole(result?.account && !ninRequired ? "user" : null);
+              if (ninRequired) setDialog("nin-required");
               setStaffAccessStatus("idle");
               setStaffPermissions([]);
               setStaffRoles([]);
+              if (!result?.account) setWebsiteNinRequired(false);
               if (!result?.account) setCertificates({});
             }
-            if (result?.account) {
+            if (result?.account && !ninRequired) {
               const certificateResponse = await fetchWithWebsiteSession("/api/website-certificates", { cache: "no-store" });
               if (certificateResponse.ok) {
                 const certificateResult = await certificateResponse.json();
@@ -1878,6 +2109,10 @@ export default function Marketplace() {
               if (active) {
                 setSellers(listings.sellers);
                 setBuyers(listings.buyers);
+                setSellerHasMore(listings.sellerHasMore);
+                setBuyerHasMore(listings.buyerHasMore);
+                setSellerNextOffset(listings.sellerNextOffset);
+                setBuyerNextOffset(listings.buyerNextOffset);
                 setLastUpdated(new Date());
                 setStorageReady(true);
               }
@@ -1897,6 +2132,10 @@ export default function Marketplace() {
                 load: loadMarketplaceListings(false, session.access_token).then((listings) => {
                   setSellers(listings.sellers);
                   setBuyers(listings.buyers);
+                  setSellerHasMore(listings.sellerHasMore);
+                  setBuyerHasMore(listings.buyerHasMore);
+                  setSellerNextOffset(listings.sellerNextOffset);
+                  setBuyerNextOffset(listings.buyerNextOffset);
                   setLastUpdated(new Date());
                 }),
               });
@@ -2207,6 +2446,15 @@ export default function Marketplace() {
     });
   };
   const scrollRail = (rail: HTMLDivElement | null, direction: number) => rail?.scrollBy({ left: direction * 360, behavior: "smooth" });
+  const produceSearchOptions = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const item of [...sellers, ...buyers]) {
+      if (item.status !== "approved") continue;
+      const produce = item.produce.trim();
+      if (produce && !names.has(produce.toLocaleLowerCase())) names.set(produce.toLocaleLowerCase(), produce);
+    }
+    return [...names.values()].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+  }, [buyers, sellers]);
   const visibleSellers = sellers.filter((item) => item.status === "approved" && `${item.produce} ${item.color ?? ""} ${item.comment ?? ""} ${item.location}`.toLowerCase().includes(query.toLowerCase()));
   useEffect(() => {
     const rail = sellerRail.current;
@@ -2259,18 +2507,96 @@ export default function Marketplace() {
       window.removeEventListener("resize", updateEmptySlots);
     };
   }, [buyerCardsPerColumn, marketHoursLoaded, marketIsOpen, query, visibleBuyers.length]);
-  const refreshRemoteListings = async (includeOwnSubmissions = role === "user") => {
+  const refreshRemoteListings = async (includeOwnSubmissions = role === "user", preservePages = false) => {
     let adminAccessToken: string | undefined;
     if (role === "admin" || role === "staff") {
       const { data: { session } } = await getSupabaseBrowserClient().auth.getSession();
       adminAccessToken = session?.access_token;
     }
-    const listings = await loadMarketplaceListings(includeOwnSubmissions, adminAccessToken);
-    setSellers(listings.sellers);
-    setBuyers(listings.buyers);
+    const listings = await loadMarketplaceListings(includeOwnSubmissions, adminAccessToken, { search: serverSearch });
+    setSellers((current) => preservePages ? mergeMarketplacePage(listings.sellers, current) : listings.sellers);
+    setBuyers((current) => preservePages ? mergeMarketplacePage(listings.buyers, current) : listings.buyers);
+    setSellerHasMore(listings.sellerHasMore);
+    setBuyerHasMore(listings.buyerHasMore);
+    if (!preservePages) {
+      setSellerNextOffset(listings.sellerNextOffset);
+      setBuyerNextOffset(listings.buyerNextOffset);
+    }
     setLastUpdated(new Date());
     return listings;
   };
+  const loadMoreMarketplace = async (kind: "seller" | "buyer") => {
+    const offset = kind === "seller" ? sellerNextOffset : buyerNextOffset;
+    if (busyActions.has(`marketplace-load-more-${kind}`)) return;
+    await withProgress(`marketplace-load-more-${kind}`, async () => {
+      try {
+        let adminAccessToken: string | undefined;
+        if (role === "admin") {
+          const { data: { session }, error } = await getSupabaseBrowserClient().auth.getSession();
+          if (error) throw error;
+          adminAccessToken = session?.access_token;
+        }
+        const page = await loadMarketplaceListings(false, adminAccessToken, {
+          sellerOffset: kind === "seller" ? offset : null,
+          buyerOffset: kind === "buyer" ? offset : null,
+          search: serverSearch,
+          includeAdminReviewQueue: false,
+        });
+        if (kind === "seller") {
+          setSellers((current) => mergeMarketplacePage(current, page.sellers));
+          setSellerHasMore(page.sellerHasMore);
+          setSellerNextOffset(page.sellerNextOffset);
+        } else {
+          setBuyers((current) => mergeMarketplacePage(current, page.buyers));
+          setBuyerHasMore(page.buyerHasMore);
+          setBuyerNextOffset(page.buyerNextOffset);
+        }
+      } catch (error) {
+        setNotice(error instanceof Error ? error.message : `Could not load more ${kind === "seller" ? "listings" : "requests"}.`);
+      }
+    });
+  };
+  const loadMarketplaceSearch = useEffectEvent(async (term: string, requestId: number) => {
+    try {
+      let adminAccessToken: string | undefined;
+      if (role === "admin") {
+        const { data: { session }, error } = await getSupabaseBrowserClient().auth.getSession();
+        if (error) throw error;
+        adminAccessToken = session?.access_token;
+      }
+      const page = await loadMarketplaceListings(role === "user", adminAccessToken, {
+        search: term,
+        includeAdminReviewQueue: false,
+      });
+      if (requestId !== marketplaceSearchRequest.current) return;
+      const retainedSellers = role === "admin" || role === "staff" ? sellers.filter((item) => item.status !== "approved") : [];
+      const retainedBuyers = role === "admin" || role === "staff" ? buyers.filter((item) => item.status !== "approved") : [];
+      setSellers(mergeMarketplacePage(page.sellers, retainedSellers));
+      setBuyers(mergeMarketplacePage(page.buyers, retainedBuyers));
+      setSellerHasMore(page.sellerHasMore);
+      setBuyerHasMore(page.buyerHasMore);
+      setSellerNextOffset(page.sellerNextOffset);
+      setBuyerNextOffset(page.buyerNextOffset);
+      setServerSearch(term);
+    } catch (error) {
+      if (requestId === marketplaceSearchRequest.current) {
+        setNotice(error instanceof Error ? error.message : "Could not search the marketplace.");
+      }
+    } finally {
+      if (requestId === marketplaceSearchRequest.current) setMarketplaceSearchLoading(false);
+    }
+  });
+  useEffect(() => {
+    const term = query.trim();
+    if (term === lastMarketplaceSearch.current) return;
+    const requestId = ++marketplaceSearchRequest.current;
+    setMarketplaceSearchLoading(true);
+    const timeout = window.setTimeout(() => {
+      lastMarketplaceSearch.current = term;
+      void loadMarketplaceSearch(term, requestId);
+    }, 300);
+    return () => window.clearTimeout(timeout);
+  }, [query]);
   const refreshOwnedWantedProduce = useEffectEvent(async () => {
     if (role !== "user" || dialog !== "my-wanted-produce") return;
     const response = await fetchWithWebsiteSession("/api/website-submissions", { cache: "no-store" });
@@ -2286,7 +2612,7 @@ export default function Marketplace() {
       setProduceStatsRefreshVersion((version) => version + 1);
     }
     try {
-      await refreshRemoteListings(role === "user");
+      await refreshRemoteListings(role === "user", true);
       await refreshOwnedWantedProduce();
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not refresh marketplace data.");
@@ -2497,55 +2823,13 @@ export default function Marketplace() {
           if (error) throw error;
           adminAccessToken = session?.access_token;
         }
-        const listings = await loadMarketplaceListings(role === "user", adminAccessToken);
+        const listings = await loadMarketplaceListings(role === "user", adminAccessToken, { search: serverSearch });
 
-        if (active && role === "user") {
-          setSellers(listings.sellers);
-          setBuyers(listings.buyers);
-          setLastUpdated(new Date());
-        } else if (active) {
-          setSellers((previous) => {
-            const retained = previous.filter(
-              (item) => item.status === "pending" || item.status === "rejected"
-            );
-            const pendingFromFresh = listings.sellers.filter(
-              (item) => item.status === "pending"
-            );
-            const approvedFromFresh = listings.sellers.filter(
-              (item) => item.status === "approved"
-            );
-
-            const merged = [...retained, ...pendingFromFresh, ...approvedFromFresh];
-            const seen = new Set<number>();
-
-            return merged.filter((item) => {
-              if (seen.has(item.id)) return false;
-              seen.add(item.id);
-              return true;
-            });
-          });
-
-          setBuyers((previous) => {
-            const retained = previous.filter(
-              (item) => item.status === "pending" || item.status === "rejected"
-            );
-            const pendingFromFresh = listings.buyers.filter(
-              (item) => item.status === "pending"
-            );
-            const approvedFromFresh = listings.buyers.filter(
-              (item) => item.status === "approved"
-            );
-
-            const merged = [...retained, ...pendingFromFresh, ...approvedFromFresh];
-            const seen = new Set<number>();
-
-            return merged.filter((item) => {
-              if (seen.has(item.id)) return false;
-              seen.add(item.id);
-              return true;
-            });
-          });
-
+        if (active) {
+          setSellers((previous) => mergeMarketplacePage(listings.sellers, previous));
+          setBuyers((previous) => mergeMarketplacePage(listings.buyers, previous));
+          setSellerHasMore(listings.sellerHasMore);
+          setBuyerHasMore(listings.buyerHasMore);
           setLastUpdated(new Date());
         }
       } catch {
@@ -2566,7 +2850,7 @@ export default function Marketplace() {
       window.clearInterval(interval);
       removeResumeListener();
     };
-  }, [role, userId]);
+  }, [role, serverSearch, userId]);
   const updateReviewMessage = (key: string, message: string) => {
     setRejectionMessages((current) => ({ ...current, [key]: message }));
   };
@@ -3664,7 +3948,7 @@ export default function Marketplace() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             firstName: form.get("firstName"), surname: form.get("surname"), email: form.get("email"),
-            phone: form.get("phone"), password: form.get("password"),
+            phone: form.get("phone"), nin: form.get("nin"), password: form.get("password"),
             country: form.get("deliveryCountry"), region: form.get("deliveryRegion"),
             district: form.get("deliveryDistrict"), address: form.get("deliveryAddress"),
           }),
@@ -3682,6 +3966,48 @@ export default function Marketplace() {
       setNotice("Account creation is unavailable until the account service is connected.");
     });
   };
+  const completeWebsiteNin = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const nin = String(form.get("nin") ?? "").trim();
+    if (!isTanzaniaNinFormat(nin)) {
+      setNotice("Enter your 20-digit Tanzania NIDA NIN.");
+      return;
+    }
+    await withProgress("website-nin-save", async () => {
+      try {
+        const response = await fetchWithWebsiteSession("/api/auth/website-account/nin", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ nin }),
+        });
+        const result = await response.json();
+        if (!response.ok || result.saved !== true) {
+          throw new Error(result.error ?? "Could not save your NIN.");
+        }
+        setWebsiteNinRequired(false);
+        setRole("user");
+        setNotice("NIN saved. Your account is ready.");
+        const certificateListingId = returnToCertificateAfterSignIn.current;
+        if (certificateListingId !== null) {
+          returnToCertificateAfterSignIn.current = null;
+          setCertificateReadyListingId(certificateListingId);
+          setDialog("certificate-ready");
+        } else {
+          const shouldOpenOrders = returnToOrdersAfterSignIn.current;
+          returnToOrdersAfterSignIn.current = false;
+          setDialog(shouldOpenOrders ? "commerce" : null);
+        }
+        try {
+          await Promise.all([refreshCertificates(), refreshRemoteListings(true)]);
+        } catch (error) {
+          setNotice(error instanceof Error ? `NIN saved, but account data could not be refreshed: ${error.message}` : "NIN saved, but account data could not be refreshed.");
+        }
+      } catch (error) {
+        setNotice(error instanceof Error ? error.message : "Could not save your NIN.");
+      }
+    });
+  };
   const signIn = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const formElement = event.currentTarget;
@@ -3696,7 +4022,7 @@ export default function Marketplace() {
       let signedInRole: "user" | "admin" | "staff" = "user";
       if (isSupabaseConfigured) {
         try {
-          let websiteAccount: { id: string; username: string; displayName: string; accessToken: string } | null = null;
+          let websiteAccount: { id: string; username: string; displayName: string; accessToken: string; ninRequired: boolean } | null = null;
           if (/^MM-\d{4}$/i.test(username)) {
             const websiteResponse = await fetch("/api/auth/website-login", {
               method: "POST",
@@ -3711,14 +4037,20 @@ export default function Marketplace() {
             setUser(websiteAccount.username);
             setDisplayName(websiteAccount.displayName);
             setUserId(websiteAccount.id);
-            setRole("user");
+            setWebsiteNinRequired(websiteAccount.ninRequired);
+            setRole(websiteAccount.ninRequired ? null : "user");
             setStaffAccessStatus("idle");
             setStaffPermissions([]);
             setStaffRoles([]);
+            formElement.reset();
+            if (websiteAccount.ninRequired) {
+              setDialog("nin-required");
+              setNotice("Add your NIDA NIN to continue.");
+              return;
+            }
             await refreshCertificates().catch(() => {});
             await refreshRemoteListings(true);
             setNotice("Signed in successfully.");
-            formElement.reset();
             const certificateListingId = returnToCertificateAfterSignIn.current;
             if (certificateListingId !== null) {
               returnToCertificateAfterSignIn.current = null;
@@ -3835,6 +4167,7 @@ export default function Marketplace() {
     setDisplayName("");
     setUserId("");
     setRole(null);
+    setWebsiteNinRequired(false);
     setStaffChatUnreadCount(0);
     staffAccessCache.current = null;
     setStaffAccessStatus("idle");
@@ -4901,7 +5234,7 @@ export default function Marketplace() {
                 <ChevronDown className="admin-account-disclosure-chevron" size={16} aria-hidden="true" />
               </summary>
               <StaffTaskClaim type="website_account" taskId={account.id} enabled={role === "staff"} onNotice={setNotice}>{({ canAct }) => <article className="admin-account-row">
-              <div className="admin-account-identity"><strong>{account.display_name}</strong><span>{account.username}{role === "admin" ? ` · ${account.email ?? ""}` : ""}</span>{role === "admin" && <small>{account.phone || "No phone number"}</small>}</div>
+              <div className="admin-account-identity"><strong>{account.display_name}</strong><span>{account.username}{role === "admin" ? ` · ${account.email ?? ""}` : ""}</span>{role === "admin" && <><small>{account.phone || "No phone number"}</small><small>NIDA NIN: {account.nin || "Not recorded"}</small></>}</div>
               <div className="admin-account-counts">
                 <span><strong>{totalPosts}</strong> total posted</span>
                 <span>Selling: <strong>{account.listings.total}</strong> ({account.listings.pending} pending · {account.listings.approved} approved · {account.listings.rejected} rejected)</span>
@@ -5080,7 +5413,7 @@ export default function Marketplace() {
           </div>
         </>}
       </div><div className="site-header-brand-track"><a className="wordmark" href="#top" aria-label="Mazaomarket home" style={getPublicHeaderBrandPositionStyle(welcomeHeroSettings)}><Wheat size={30} aria-hidden="true" /><span>mazao<span className="wordmark-market">market</span></span></a></div></div>
-      <div className="header-search"><Search size={17} /><input aria-label="Search products and locations" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search products and places" /><kbd>/</kbd></div>
+      <ProduceSearchInput id="desktop-produce-search" options={produceSearchOptions} value={query} onChange={setQuery} placeholder="Search products and places" label="Search products and locations" shortcut />
       {user && <div className="header-actions"><div className="user-chip" title={displayName}><span className="user-avatar">{displayName.slice(0, 2).toUpperCase()}</span><span className="user-chip-identity" data-no-translate>{displayName}</span></div></div>}
     </header>
 
@@ -5122,13 +5455,13 @@ export default function Marketplace() {
             )}
           </div>
         </div>
-        <div className="market-intro-tools"><div className="header-search mobile-market-search"><Search size={17} /><input aria-label="Search products and locations" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search products here" /></div></div>
+        <div className="market-intro-tools"><ProduceSearchInput id="mobile-produce-search" options={produceSearchOptions} value={query} onChange={setQuery} placeholder="Search products here" label="Search products and locations" className="mobile-market-search" /></div>
       </section>
 
       {!marketHoursLoaded ? <section className="market-closed-notice"><span>MARKET STATUS</span><h2>Checking market hours</h2><p>Listings will appear once the current market schedule is verified.</p></section>
         : marketIsOpen ? <>
       <section className="listing-section seller-section" aria-labelledby="seller-heading"><div className="section-head"><div className="section-title-wrap"><span className="section-index">01</span><div><div className="section-kicker">AGRICULTURAL PRODUCE</div><div className="section-heading-line"><h2 id="seller-heading">On the market <span className="count-badge">{visibleSellers.length}</span></h2><button className="produce-stats-trigger" type="button" aria-haspopup="dialog" onClick={(event) => openProduceStats("sellerListings", event.currentTarget)}>Market graph</button></div></div></div><div className="section-controls"><button className="button button-outline section-post" type="button" disabled={busyActions.has("open-sell")} onClick={() => void openListing("sell")}>{busyActions.has("open-sell") ? "Opening…" : <><Plus size={15} /> Sell produce</>}</button><button className="round-control" type="button" aria-label="Scroll seller listings left" onClick={() => scrollRail(sellerRail.current, -1)}><ArrowLeft size={17} /></button><button className="round-control" type="button" aria-label="Scroll seller listings right" onClick={() => scrollRail(sellerRail.current, 1)}><ArrowRight size={17} /></button></div></div>
-        {query && !visibleSellers.length ? <div className="empty-search">{`No products match “${query}”.`}</div> : <div className="seller-rail" ref={sellerRail} style={{ gridTemplateRows: `repeat(${sellerCardsPerColumn}, max-content)` }}>{visibleSellers.map((listing) => {
+        {query && !visibleSellers.length ? <div className="empty-search">{marketplaceSearchLoading ? "Searching products…" : `No products match “${query}”.`}</div> : <div className="seller-rail" ref={sellerRail} style={{ gridTemplateRows: `repeat(${sellerCardsPerColumn}, max-content)` }}>{visibleSellers.map((listing) => {
           const isReserved = Boolean(listing.reservation_status) || listing.marketplace_state === "reserved";
           const isCheckoutUnavailable = (listing.marketplace_state != null && listing.marketplace_state !== "available") || listing.is_active === false || listing.status !== "approved";
           const isOwnListing = role === "user" && (listing.is_own || listing.user_id === userId);
@@ -5155,11 +5488,12 @@ export default function Marketplace() {
             </div>
           </article>;
         })}{Array.from({ length: sellerEmptySlotCount }, (_, index) => <article className="seller-card seller-empty-card" key={`empty-seller-slot-${index}`} aria-label="Empty product listing space"><div className="seller-photo seller-empty-photo"><Plus size={18} aria-hidden="true" /></div><div className="seller-card-info seller-empty-info" /></article>)}</div>}
+        {sellerHasMore && <div className="marketplace-load-more"><button className="button button-outline" type="button" disabled={marketplaceSearchLoading || query.trim() !== serverSearch || busyActions.has("marketplace-load-more-seller")} onClick={() => void loadMoreMarketplace("seller")}>{busyActions.has("marketplace-load-more-seller") ? "Loading listings…" : "Load more listings"}</button></div>}
         <div className="rail-hint"><span>SCROLL TO EXPLORE</span><span className="rail-line" /><ArrowRight size={14} /></div>
       </section>
 
       <section className="listing-section buyer-section" aria-labelledby="buyer-heading"><div className="section-head"><div className="section-title-wrap"><span className="section-index buyer-index">02</span><div><div className="section-kicker">MARKET DEMAND</div><div className="section-heading-line"><h2 id="buyer-heading">Buyer requests <span className="count-badge count-badge-light">{visibleBuyers.length}</span></h2><button className="produce-stats-trigger" type="button" aria-haspopup="dialog" onClick={(event) => openProduceStats("buyerRequests", event.currentTarget)}>Demand graph</button></div></div></div><div className="section-controls"><button className="button button-lime section-post" type="button" disabled={busyActions.has("open-buy")} onClick={() => void openListing("buy")}>{busyActions.has("open-buy") ? "Opening…" : <><Plus size={15} /> Post a request</>}</button><button className="round-control round-control-light" type="button" aria-label="Scroll buyer requests left" onClick={() => scrollRail(buyerRail.current, -1)}><ArrowLeft size={17} /></button><button className="round-control round-control-light" type="button" aria-label="Scroll buyer requests right" onClick={() => scrollRail(buyerRail.current, 1)}><ArrowRight size={17} /></button></div></div>
-        {query && !visibleBuyers.length ? <div className="empty-search empty-search-dark">{`No requests match “${query}”.`}</div> : <div className="buyer-rail" ref={buyerRail} style={{ gridTemplateRows: `repeat(${buyerCardsPerColumn}, max-content)` }}>{visibleBuyers.map((request) => {
+        {query && !visibleBuyers.length ? <div className="empty-search empty-search-dark">{marketplaceSearchLoading ? "Searching requests…" : `No requests match “${query}”.`}</div> : <div className="buyer-rail" ref={buyerRail} style={{ gridTemplateRows: `repeat(${buyerCardsPerColumn}, max-content)` }}>{visibleBuyers.map((request) => {
           const isOwnRequest = role === "user" && (request.is_own || request.user_id === userId);
           return <article className="buyer-card" key={request.id} style={getMarketplaceCardStyleProperties(marketplaceCardAppearance.buyer)}>
             <div className="buyer-card-top"><span className="wanted-tag marketplace-card-positioned" style={getMarketplaceCardPositionProperties(marketplaceCardAppearance.buyer, "wantedLabel")}><ArrowDownRight size={14} /> NEEDED</span><span className="buyer-location marketplace-card-positioned" style={getMarketplaceCardPositionProperties(marketplaceCardAppearance.buyer, "location")} data-no-translate>{request.location}</span></div>
@@ -5173,6 +5507,7 @@ export default function Marketplace() {
             </div>
           </article>;
         })}{Array.from({ length: buyerEmptySlotCount }, (_, index) => <article className="buyer-card buyer-empty-card" key={`empty-buyer-slot-${index}`} aria-label="Empty buyer request space"><Plus size={20} aria-hidden="true" /></article>)}</div>}
+        {buyerHasMore && <div className="marketplace-load-more"><button className="button button-lime" type="button" disabled={marketplaceSearchLoading || query.trim() !== serverSearch || busyActions.has("marketplace-load-more-buyer")} onClick={() => void loadMoreMarketplace("buyer")}>{busyActions.has("marketplace-load-more-buyer") ? "Loading requests…" : "Load more requests"}</button></div>}
         <div className="buyer-rail-hint"><span>HAVE WHAT THEY NEED?</span><span className="rail-line" /><button type="button" disabled={busyActions.has("open-sell")} onClick={() => void openListing("sell")}>{busyActions.has("open-sell") ? "Opening…" : <>List produce <ArrowUpRight size={14} /></>}</button></div>
       </section>
         </> : <section className="market-closed-notice"><span>MARKET CLOSED</span><h2>{marketHoursError ? "Market status unavailable" : "The market is closed"}</h2><p>{marketHoursError
@@ -5184,9 +5519,46 @@ export default function Marketplace() {
     </div>
 
     {notice && <div className="toast" role="status"><span className="toast-mark"><Check size={15} /></span>{notice}<button onClick={() => setNotice("")} aria-label="Dismiss notification"><X size={15} /></button></div>}
-    {dialog && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) { setDialog(null); setEditingSubmission(null); } }}><section className="dialog-panel" id={dialog === "commerce" ? "commerce-dialog-scroll-region" : undefined} role="dialog" aria-modal="true" aria-labelledby="dialog-title"><button className="dialog-close" type="button" aria-label="Close dialog" onClick={() => { setDialog(null); setEditingSubmission(null); }}><X size={19} /></button>    <div className="dialog-brand"><Wheat size={36} aria-hidden="true" /><span>MAZAOMARKET</span></div>
+    {dialog && <div className="modal-backdrop" onMouseDown={(event) => { if (!websiteNinRequired && event.target === event.currentTarget) { setDialog(null); setEditingSubmission(null); } }}><section className="dialog-panel" id={dialog === "commerce" ? "commerce-dialog-scroll-region" : undefined} role="dialog" aria-modal="true" aria-labelledby="dialog-title">{!websiteNinRequired && <button className="dialog-close" type="button" aria-label="Close dialog" onClick={() => { setDialog(null); setEditingSubmission(null); }}><X size={19} /></button>}    <div className="dialog-brand"><Wheat size={36} aria-hidden="true" /><span>MAZAOMARKET</span></div>
       {dialog === "signout" && <><div className="dialog-kicker">ACCOUNT</div><h2 id="dialog-title">Sign out?</h2><p className="dialog-copy">Are you sure you want to sign out?</p><div className="signout-actions"><button className="button button-outline" type="button" onClick={() => setDialog(null)}>Cancel</button><button className="button button-dark" type="button" disabled={busyActions.has("account-signout")} onClick={() => void withProgress("account-signout", signOut)}>{busyActions.has("account-signout") ? "Signing out…" : "Sign out"}</button></div></>}
-      {dialog === "create" && <><div className="dialog-kicker">ONE ACCOUNT, BOTH SIDES</div><h2 id="dialog-title">Join the market.</h2>{accountCreationDisabled ? <p className="dialog-copy">Account creation is suspended for now. Please try again later.</p> : <><p className="dialog-copy">Create your account to buy, sell, or both. Your delivery address is shared with a seller only after payment is verified for an order.</p><form className="form-stack form-scroll" onSubmit={createAccount}><div className="field-row"><Field label="First name" name="firstName" required autoComplete="given-name" /><Field label="Surname" name="surname" required autoComplete="family-name" /></div><Field label="Email address" name="email" type="email" required autoComplete="email" /><Field label="Phone number" name="phone" type="tel" required autoComplete="tel" /><div className="field-row"><Field label="Country" name="deliveryCountry" required autoComplete="country-name" /><Field label="Region" name="deliveryRegion" required autoComplete="address-level1" /></div><div className="field-row"><Field label="District" name="deliveryDistrict" required autoComplete="address-level2" /><Field label="Street / delivery address" name="deliveryAddress" required autoComplete="street-address" /></div><Field label="Password" name="password" type="password" required minLength={8} autoComplete="new-password" /><button className="button button-dark form-submit" type="submit" disabled={accountCreationDisabled || busyActions.has("account-create")}>{busyActions.has("account-create") ? "Creating account…" : <>Create account <ArrowUpRight size={16} /></>}</button></form><p className="form-footnote">We’ll email your username to the address you provide.</p><Link className="switch-dialog" href="/user-guide">Read the Buyer &amp; Seller Guide</Link><button className="switch-dialog" type="button" onClick={() => setDialog("signin")}>      Already registered? <strong>Sign in</strong></button></>}</>}
+      {dialog === "nin-required" && <>
+        <div className="dialog-kicker">ACCOUNT VERIFICATION</div>
+        <h2 id="dialog-title">Add your NIN to continue.</h2>
+        <p className="dialog-copy">Your account needs a Tanzania NIDA NIN before you can continue using Mazaomarket.</p>
+        <form className="form-stack" onSubmit={completeWebsiteNin}>
+          <label className="field-label">Tanzania National Identification Number (NIN)
+            <input className="text-input" name="nin" type="text" required autoComplete="off" inputMode="numeric" pattern="[0-9]{20}" minLength={20} maxLength={20} title="Enter your 20-digit Tanzania NIDA NIN." placeholder="20 digits" />
+          </label>
+          <p className="form-footnote">We check the 20-digit format only; we do not verify it with NIDA. Only administrators can view it.</p>
+          <button className="button button-dark form-submit" type="submit" disabled={busyActions.has("website-nin-save")}>{busyActions.has("website-nin-save") ? "Saving…" : "Save NIN and continue"}</button>
+        </form>
+        <button className="switch-dialog" type="button" onClick={() => void signOut()}>Sign out instead</button>
+      </>}
+      {dialog === "create" && <>
+        <div className="dialog-kicker">ONE ACCOUNT, BOTH SIDES</div>
+        <h2 id="dialog-title">Join the market.</h2>
+        {accountCreationDisabled
+          ? <p className="dialog-copy">Account creation is suspended for now. Please try again later.</p>
+          : <>
+            <p className="dialog-copy">Create your account to buy, sell, or both. Your delivery address is shared with a seller only after payment is verified for an order.</p>
+            <form className="form-stack form-scroll" onSubmit={createAccount}>
+              <div className="field-row"><Field label="First name" name="firstName" required autoComplete="given-name" /><Field label="Surname" name="surname" required autoComplete="family-name" /></div>
+              <Field label="Email address" name="email" type="email" required autoComplete="email" />
+              <Field label="Phone number" name="phone" type="tel" required autoComplete="tel" />
+              <label className="field-label">Tanzania National Identification Number (NIN)
+                <input className="text-input" name="nin" type="text" required autoComplete="off" inputMode="numeric" pattern="[0-9]{20}" minLength={20} maxLength={20} title="Enter your 20-digit Tanzania NIDA NIN." placeholder="20 digits" />
+              </label>
+              <p className="form-footnote">We check the 20-digit format only; we do not verify it with NIDA. Only administrators can view it.</p>
+              <div className="field-row"><Field label="Country" name="deliveryCountry" required autoComplete="country-name" /><Field label="Region" name="deliveryRegion" required autoComplete="address-level1" /></div>
+              <div className="field-row"><Field label="District" name="deliveryDistrict" required autoComplete="address-level2" /><Field label="Street / delivery address" name="deliveryAddress" required autoComplete="street-address" /></div>
+              <Field label="Password" name="password" type="password" required minLength={8} autoComplete="new-password" />
+              <button className="button button-dark form-submit" type="submit" disabled={accountCreationDisabled || busyActions.has("account-create")}>{busyActions.has("account-create") ? "Creating account…" : <>Create account <ArrowUpRight size={16} /></>}</button>
+            </form>
+            <p className="form-footnote">We’ll email your username to the address you provide.</p>
+            <Link className="switch-dialog" href="/user-guide">Read the Buyer &amp; Seller Guide</Link>
+            <button className="switch-dialog" type="button" onClick={() => setDialog("signin")}>Already registered? <strong>Sign in</strong></button>
+          </>}
+      </>}
       {dialog === "signin" && <><div className="dialog-kicker">WELCOME BACK</div><h2 id="dialog-title">Good to see you.</h2><p className="dialog-copy">Sign in with your Mazaomarket username. Email addresses cannot be used to sign in.</p><form className="form-stack" onSubmit={signIn}><Field label="Username" name="username" required autoComplete="username" /><Field label="Password" name="password" type="password" required autoComplete="current-password" /><button className="button button-dark form-submit" type="submit" disabled={busyActions.has("account-signin")}>{busyActions.has("account-signin") ? "Signing in…" : <>Sign in <ArrowUpRight size={16} /></>}</button></form><p className="form-footnote">{isSupabaseConfigured ? "Use your account username and password to continue." : "Supabase is not configured. This local sign-in is for interface preview only."}</p><Link className="switch-dialog" href="/user-guide">Read the Buyer &amp; Seller Guide</Link><button className="switch-dialog" type="button" onClick={() => setDialog("forgot-password")}>Forgot your password?</button><button className="switch-dialog" type="button" disabled={accountCreationDisabled} onClick={openAccountCreation}>{accountCreationDisabled ? "Account creation is currently suspended" : <>New to the market? <strong>Create account</strong></>}</button></>}
       {dialog === "forgot-password" && <><div className="dialog-kicker">ACCOUNT RECOVERY</div><h2 id="dialog-title">Reset your password.</h2><p className="dialog-copy">Enter your username and registered email. If both match an eligible account, we’ll email a secure reset link. We never email passwords.</p><form className="form-stack" onSubmit={requestPasswordReset}><Field label="Username" name="username" required autoComplete="username" /><Field label="Registered email address" name="email" type="email" required autoComplete="email" /><button className="button button-dark form-submit" type="submit" disabled={busyActions.has("password-reset-request")}>{busyActions.has("password-reset-request") ? "Sending link…" : <>Email reset link <ArrowUpRight size={16} /></>}</button></form><button className="switch-dialog" type="button" onClick={() => setDialog("signin")}>Remembered your password? <strong>Sign in</strong></button></>}
       {dialog === "certificate-ready" && <><div className="dialog-kicker">SIGN-IN COMPLETE</div><h2 id="dialog-title">Your certificate is ready.</h2><p className="dialog-copy">The certificate will open in a new tab. Your marketplace dashboard will stay open here.</p><button className="button button-dark form-submit" type="button" onClick={() => { if (certificateReadyListingId !== null) { const certificateTab = window.open("about:blank", "_blank"); if (!certificateTab) setNotice("Allow pop-ups to open this certificate."); else void fetchWithWebsiteSession(`/api/listing-certificate?id=${certificateReadyListingId}`).then(async (response) => { if (!response.ok) throw new Error("Could not open this certificate."); const url = URL.createObjectURL(await response.blob()); certificateTab.location.href = url; window.setTimeout(() => URL.revokeObjectURL(url), 60_000); }).catch((error: unknown) => { certificateTab.close(); setNotice(error instanceof Error ? error.message : "Could not open this certificate."); }); } setCertificateReadyListingId(null); setDialog(null); }}>Open certificate <ArrowUpRight size={16} /></button></>}

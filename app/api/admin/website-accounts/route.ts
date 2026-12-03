@@ -1,11 +1,40 @@
 import { NextResponse } from "next/server";
 
 import { getAdminClient } from "@/lib/admin-auth";
-import { createSupabaseAdminClient } from "@/lib/supabase-admin";
+import { createSupabaseAdminClient, createTypedSupabaseAdminClient } from "@/lib/supabase-admin";
 import { getStaffAccess } from "@/lib/staff-auth";
 import { ownsStaffTaskClaim } from "@/lib/staff-task-claims";
 
 type SubmissionCounts = { total: number; pending: number; approved: number; rejected: number };
+type WebsiteAccountRow = {
+  id: string;
+  display_name: string;
+  username: string;
+  email: string;
+  phone: string | null;
+  is_active: boolean;
+  created_at: string;
+  bank_name: string | null;
+  bank_account_number: string | null;
+  bank_account_holder_name: string | null;
+  bank_info_added_at: string | null;
+  bank_info_edit_unlocked: boolean;
+  nin?: string | null;
+};
+type WebsiteAccountNinDatabase = {
+  public: {
+    Tables: {
+      website_accounts: {
+        Row: WebsiteAccountRow & { nin: string | null };
+        Insert: Record<string, unknown>;
+        Update: Record<string, unknown>;
+        Relationships: [];
+      };
+    };
+    Views: Record<string, never>;
+    Functions: Record<string, never>;
+  };
+};
 
 function countSubmissions(rows: { website_user_id: string | null; status: string }[]) {
   const counts = new Map<string, SubmissionCounts>();
@@ -35,8 +64,14 @@ export async function GET(request: Request) {
     const admin = await getAdminClient(request, "accounts");
     if (!admin) return NextResponse.json({ error: "Admin access required." }, { status: 403 });
     const staff = await getStaffAccess(request, "accounts");
+    const accountColumns = "id, display_name, username, email, phone, is_active, created_at, bank_name, bank_account_number, bank_account_holder_name, bank_info_added_at, bank_info_edit_unlocked";
+    const adminAccountColumns = "id, display_name, username, email, phone, is_active, created_at, bank_name, bank_account_number, bank_account_holder_name, bank_info_added_at, bank_info_edit_unlocked, nin";
+    const accountClient = createTypedSupabaseAdminClient<WebsiteAccountNinDatabase>();
+    const accountsQuery = staff
+      ? accountClient.from("website_accounts").select(accountColumns).order("created_at", { ascending: false }).returns<WebsiteAccountRow[]>()
+      : accountClient.from("website_accounts").select(adminAccountColumns).order("created_at", { ascending: false }).returns<WebsiteAccountRow[]>();
     const [accountsResult, listingsResult, requestsResult] = await Promise.all([
-      admin.from("website_accounts").select("id, display_name, username, email, phone, is_active, created_at, bank_name, bank_account_number, bank_account_holder_name, bank_info_added_at, bank_info_edit_unlocked").order("created_at", { ascending: false }),
+      accountsQuery,
       admin.from("listings").select("website_user_id, status").not("website_user_id", "is", null),
       admin.from("buy_requests").select("website_user_id, status").not("website_user_id", "is", null),
     ]);
@@ -72,10 +107,10 @@ export async function GET(request: Request) {
       }
     }
     const resultAccounts = accounts.map((account) => {
-      const { email, phone, ...safeAccount } = account;
+      const { email, phone, nin, ...safeAccount } = account;
       return {
         ...safeAccount,
-        ...(staff ? {} : { email, phone }),
+        ...(staff ? {} : { email, phone, nin }),
         listings: listingCounts.get(account.id) ?? { total: 0, pending: 0, approved: 0, rejected: 0 },
         buying_requests: buyingCounts.get(account.id) ?? { total: 0, pending: 0, approved: 0, rejected: 0 },
         subscription: subscriptionsByAccount.get(account.id) ?? null,

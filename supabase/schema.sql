@@ -15,6 +15,7 @@ create table if not exists public.website_accounts (
   username text not null unique check (username ~ '^MM-[0-9]{4}$'),
   email text not null unique,
   phone text,
+  nin text,
   password_hash text not null,
   is_active boolean not null default true,
   created_at timestamptz default now() not null

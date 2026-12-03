@@ -8,11 +8,12 @@ export async function GET(request: Request) {
     const id = await getWebsiteAccountId(request);
     if (!id) return NextResponse.json({ account: null }, { headers: { "Cache-Control": "no-store" } });
     const { data, error } = await createSupabaseAdminClient().from("website_accounts")
-      .select("id, username, display_name")
+      .select("id, username, display_name, nin")
       .eq("id", id)
       .maybeSingle();
     if (error || !data) return NextResponse.json({ account: null }, { headers: { "Cache-Control": "no-store" } });
-    return NextResponse.json({ account: data }, { headers: { "Cache-Control": "no-store" } });
+    const { nin, ...account } = data;
+    return NextResponse.json({ account, ninRequired: !nin }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ error: "Session lookup is temporarily unavailable." }, { status: 503 });
   }
