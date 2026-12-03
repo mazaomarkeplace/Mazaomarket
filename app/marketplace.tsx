@@ -71,6 +71,11 @@ type CertificateSubmission = { id: string; kind: CertificateKind; status: Certif
 type AdminCertificate = CertificateSubmission & { website_user_id: string; account?: { username: string; display_name: string; email?: string } };
 type Seller = { id: number; user_id?: string; is_own?: boolean; website_account_seller?: boolean; reservation_status?: string | null; marketplace_state?: string; is_active?: boolean; produce: string; color?: string; comment?: string; listing_type?: ListingType; weight: string; unit: Unit; smallest_package_weight?: string; largest_package_weight?: string; package_weight_unit?: PackageWeightUnit; seller_price?: string; platform_fee_rate?: number; platform_fee_amount?: string; price: string; currency: Currency; seller: string; location: string; country?: string; region?: string; district?: string; street?: string; email: string; phone: string; image: string; image_path?: string | null; image_gallery_paths?: string[]; image_gallery?: string[]; product_certificate_path?: string | null; product_certificate_url?: string | null; verified_seller?: boolean; accent: string; status: SubmissionStatus; review_message?: string | null };
 type Buyer = { id: number; user_id?: string; is_own?: boolean; offer_enabled?: boolean; produce: string; weight: string; unit: Unit; color: string; shape: "Processed" | "Unprocessed"; quality: string; offer: string; currency: Currency; buyer: string; location: string; email: string; phone: string; status: SubmissionStatus; review_message?: string | null };
+type ProduceCount = { name: string; count: number };
+type ProduceDistribution = { total: number; produce: ProduceCount[] };
+type MarketplaceProduceStats = { buyerRequests: ProduceDistribution; sellerListings: ProduceDistribution };
+type ProduceStatsView = "buyerRequests" | "sellerListings";
+type ProduceChartSegment = ProduceCount & { share: number; color: string };
 type AccountMarketListing = Pick<Seller, "id" | "produce" | "color" | "comment" | "listing_type" | "weight" | "unit" | "smallest_package_weight" | "largest_package_weight" | "package_weight_unit" | "seller_price" | "platform_fee_rate" | "platform_fee_amount" | "price" | "currency" | "location" | "image"> & {
   can_manage: boolean;
   manage_block_reason?: string | null;
@@ -113,7 +118,67 @@ const SELLERS_STORAGE_KEY = "mazaomarket:sellers:v1";
 const BUYERS_STORAGE_KEY = "mazaomarket:buyers:v1";
 const USER_STORAGE_KEY = "mazaomarket:user:v1";
 const SALES_LEDGER_PAGE_SIZE = 25;
+const PRODUCE_CHART_COLORS = ["#2f5944", "#b6ca7a", "#ba634e", "#8298ad", "#d0a858", "#735d89", "#528e87", "#ba8297", "#7d8760", "#aa7150"];
 const signedProduceImageUrls = new Map<string, { url: string; expiresAt: number }>();
+
+function parseProduceDistribution(value: unknown): ProduceDistribution | null {
+  if (typeof value !== "object" || value === null || !("total" in value) || !("produce" in value)) return null;
+  const total = value.total;
+  const rows = value.produce;
+  if (typeof total !== "number" || !Number.isSafeInteger(total) || total < 0 || !Array.isArray(rows)) return null;
+
+  const produce: ProduceCount[] = [];
+  for (const entry of rows) {
+    if (typeof entry !== "object" || entry === null || !("name" in entry) || !("count" in entry)
+      || typeof entry.name !== "string" || !entry.name.trim()
+      || typeof entry.count !== "number" || !Number.isSafeInteger(entry.count) || entry.count < 1) return null;
+    produce.push({ name: entry.name.trim(), count: entry.count });
+  }
+
+  if (produce.reduce((sum, item) => sum + item.count, 0) !== total) return null;
+  return { total, produce };
+}
+
+function parseMarketplaceProduceStats(value: unknown): MarketplaceProduceStats | null {
+  if (typeof value !== "object" || value === null || !("buyerRequests" in value) || !("sellerListings" in value)) return null;
+  const buyerRequests = parseProduceDistribution(value.buyerRequests);
+  const sellerListings = parseProduceDistribution(value.sellerListings);
+  return buyerRequests && sellerListings ? { buyerRequests, sellerListings } : null;
+}
+
+function getProduceChartSegments(distribution: ProduceDistribution): ProduceChartSegment[] {
+  if (!distribution.total) return [];
+
+  const visible: ProduceCount[] = [];
+  let otherCount = 0;
+  for (const item of distribution.produce) {
+    if (item.count / distribution.total >= 0.1) visible.push(item);
+    else otherCount += item.count;
+  }
+  if (otherCount) visible.push({ name: "Other", count: otherCount });
+  visible.sort((left, right) =>
+    right.count - left.count || left.name.localeCompare(right.name, "en", { sensitivity: "base" }));
+
+  return visible.map((item, index) => ({
+    ...item,
+    share: item.count / distribution.total * 100,
+    color: PRODUCE_CHART_COLORS[index % PRODUCE_CHART_COLORS.length],
+  }));
+}
+
+function getProduceChartGradient(segments: ProduceChartSegment[]) {
+  let position = 0;
+  const stops = segments.map((segment, index) => {
+    const start = position;
+    position = index === segments.length - 1 ? 100 : position + segment.share;
+    return `${segment.color} ${start}% ${position}%`;
+  });
+  return `conic-gradient(${stops.join(", ")})`;
+}
+
+function formatProduceShare(share: number) {
+  return `${new Intl.NumberFormat("en-GB", { maximumFractionDigits: 1 }).format(share)}%`;
+}
 
 function salesLedgerPeriodKeys(date: Date, timeZone: string) {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -746,6 +811,25 @@ export default function Marketplace() {
   const galleryTouchStartX = useRef<number | null>(null);
   const [storageReady, setStorageReady] = useState(false);
   const [rejectionMessages, setRejectionMessages] = useState<Record<string, string>>({});
+  const [produceStatsView, setProduceStatsView] = useState<ProduceStatsView | null>(null);
+  const [produceStats, setProduceStats] = useState<MarketplaceProduceStats | null>(null);
+  const [produceStatsLoading, setProduceStatsLoading] = useState(false);
+  const [produceStatsError, setProduceStatsError] = useState("");
+  const [produceStatsRefreshVersion, setProduceStatsRefreshVersion] = useState(0);
+  const produceStatsTrigger = useRef<HTMLButtonElement | null>(null);
+  const produceStatsCloseButton = useRef<HTMLButtonElement | null>(null);
+  const closeProduceStats = useCallback(() => {
+    setProduceStatsView(null);
+    setProduceStatsLoading(false);
+    window.requestAnimationFrame(() => produceStatsTrigger.current?.focus());
+  }, []);
+  const openProduceStats = (view: ProduceStatsView, trigger: HTMLButtonElement) => {
+    produceStatsTrigger.current = trigger;
+    setProduceStats(null);
+    setProduceStatsError("");
+    setProduceStatsLoading(true);
+    setProduceStatsView(view);
+  };
   const loadStaffAccess = async (userId: string, accessToken: string) => {
     const cached = staffAccessCache.current;
     if (cached?.userId === userId) {
@@ -1183,6 +1267,51 @@ export default function Marketplace() {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [galleryViewer]);
+  useEffect(() => {
+    if (!produceStatsView) return;
+    const controller = new AbortController();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeProduceStats();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    produceStatsCloseButton.current?.focus();
+
+    const loadStatistics = async () => {
+      try {
+        const response = await fetch("/api/marketplace-produce-stats", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        const result: unknown = await response.json();
+        if (!response.ok) {
+          const message = typeof result === "object" && result !== null && "error" in result && typeof result.error === "string"
+            ? result.error
+            : "Could not load market produce statistics.";
+          throw new Error(message);
+        }
+        const statistics = parseMarketplaceProduceStats(result);
+        if (!statistics) throw new Error("Could not load market produce statistics.");
+        setProduceStats(statistics);
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setProduceStatsError(error instanceof Error ? error.message : "Could not load market produce statistics.");
+        }
+      } finally {
+        if (!controller.signal.aborted) setProduceStatsLoading(false);
+      }
+    };
+
+    void loadStatistics();
+    return () => {
+      controller.abort();
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [closeProduceStats, produceStatsRefreshVersion, produceStatsView]);
+  useEffect(() => {
+    if (!produceStatsView) return;
+    const root = document.querySelector<HTMLElement>(".produce-stats-modal");
+    if (root) applyVisibleTranslations(root, language, translationPairs);
+  }, [language, produceStats, produceStatsError, produceStatsLoading, produceStatsView, translationPairs]);
   useEffect(() => {
     const updateTime = () => setLastUpdated(new Date());
     updateTime();
@@ -1959,6 +2088,11 @@ export default function Marketplace() {
   });
   const refreshListingsFromRealtime = useEffectEvent(async () => {
     if (document.visibilityState !== "visible") return;
+    if (produceStatsView) {
+      setProduceStatsLoading(true);
+      setProduceStatsError("");
+      setProduceStatsRefreshVersion((version) => version + 1);
+    }
     try {
       await refreshRemoteListings(role === "user");
       await refreshOwnedWantedProduce();
@@ -3753,6 +3887,81 @@ export default function Marketplace() {
     const images = [seller.image, ...(seller.image_gallery ?? [])].filter(Boolean);
     if (images.length > 1) setGalleryViewer({ images, produce: seller.produce, index: 0 });
   };
+  const selectedProduceDistribution = produceStatsView === "buyerRequests"
+    ? produceStats?.buyerRequests
+    : produceStats?.sellerListings;
+  const produceChartSegments = selectedProduceDistribution
+    ? getProduceChartSegments(selectedProduceDistribution)
+    : [];
+  const produceChartGradient = getProduceChartGradient(produceChartSegments);
+  const isBuyerProduceStats = produceStatsView === "buyerRequests";
+  const produceStatsTitle = isBuyerProduceStats ? "Most requested produce" : "Most listed produce on the market";
+  const produceStatsOverlay = produceStatsView && typeof document !== "undefined"
+    ? createPortal(
+      <div className="produce-stats-backdrop" role="presentation" onMouseDown={(event) => {
+        if (event.target === event.currentTarget) closeProduceStats();
+      }}>
+        <section className="produce-stats-modal" role="dialog" aria-modal="true" aria-labelledby="produce-stats-title">
+          <button ref={produceStatsCloseButton} className="produce-stats-close" type="button" aria-label="Close produce chart" onClick={closeProduceStats}><X size={20} /></button>
+          <div className="dialog-kicker">{isBuyerProduceStats ? "BUYER DEMAND" : "MARKET SUPPLY"}</div>
+          <h2 id="produce-stats-title">{produceStatsTitle}</h2>
+          {produceStatsLoading && <p className="produce-stats-message" role="status">Loading current market data…</p>}
+          {!produceStatsLoading && produceStatsError && <p className="produce-stats-message is-error" role="alert">{produceStatsError}</p>}
+          {!produceStatsLoading && !produceStatsError && selectedProduceDistribution?.total === 0 && (
+            <p className="produce-stats-message">There are no active {isBuyerProduceStats ? "buyer requests" : "produce listings"} right now.</p>
+          )}
+          {!produceStatsLoading && !produceStatsError && selectedProduceDistribution && selectedProduceDistribution.total > 0 && (
+            <div className="produce-stats-chart-grid">
+              <section className="produce-stats-chart-card" aria-labelledby="produce-stats-pie-title">
+                <h3 id="produce-stats-pie-title">Share by produce</h3>
+                <div className="produce-stats-pie-layout">
+                  <div className="produce-stats-pie" style={{ background: produceChartGradient }} aria-hidden="true">
+                    <div className="produce-stats-pie-center">
+                      <strong>{selectedProduceDistribution.total}</strong>
+                      <span>{isBuyerProduceStats ? "requests" : "listings"}</span>
+                    </div>
+                  </div>
+                  <ul className="produce-stats-legend">
+                    {produceChartSegments.map((segment) => (
+                      <li key={segment.name}>
+                        <span className="produce-stats-key" style={{ backgroundColor: segment.color }} aria-hidden="true" />
+                        {segment.name === "Other"
+                          ? <span className="produce-stats-name">Other</span>
+                          : <span className="produce-stats-name" data-no-translate>{segment.name}</span>}
+                        <strong>{formatProduceShare(segment.share)}</strong>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </section>
+              <section className="produce-stats-chart-card" aria-labelledby="produce-stats-bar-title">
+                <h3 id="produce-stats-bar-title">{isBuyerProduceStats ? "Requests by produce" : "Listings by produce"}</h3>
+                <ol className="produce-stats-bars">
+                  {produceChartSegments.map((segment) => (
+                    <li key={segment.name}>
+                      <div className="produce-stats-bar-label">
+                        {segment.name === "Other"
+                          ? <span>Other</span>
+                          : <span data-no-translate>{segment.name}</span>}
+                        <strong>{formatProduceShare(segment.share)}</strong>
+                      </div>
+                      <div className="produce-stats-bar-track" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Number(segment.share.toFixed(1))} aria-valuetext={`${segment.name}: ${formatProduceShare(segment.share)}`}>
+                        <span style={{ width: `${segment.share}%`, backgroundColor: segment.color }} />
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            </div>
+          )}
+          {!produceStatsLoading && !produceStatsError && selectedProduceDistribution?.total ? (
+            <p className="produce-stats-footnote">Produce below 10% is grouped as Other.</p>
+          ) : null}
+        </section>
+      </div>,
+      document.body,
+    )
+    : null;
   const galleryViewerOverlay = galleryViewer && typeof document !== "undefined"
     ? createPortal(
       <div className="gallery-viewer-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setGalleryViewer(null); }}>
@@ -4459,7 +4668,7 @@ export default function Marketplace() {
 
       {!marketHoursLoaded ? <section className="market-closed-notice"><span>MARKET STATUS</span><h2>Checking market hours</h2><p>Listings will appear once the current market schedule is verified.</p></section>
         : marketIsOpen ? <>
-      <section className="listing-section seller-section" aria-labelledby="seller-heading"><div className="section-head"><div className="section-title-wrap"><span className="section-index">01</span><div><div className="section-kicker">AGRICULTURAL PRODUCE</div><h2 id="seller-heading">On the market <span className="count-badge">{visibleSellers.length}</span></h2></div></div><div className="section-controls"><button className="button button-outline section-post" type="button" disabled={busyActions.has("open-sell")} onClick={() => void openListing("sell")}>{busyActions.has("open-sell") ? "Opening…" : <><Plus size={15} /> Sell produce</>}</button><button className="round-control" type="button" aria-label="Scroll seller listings left" onClick={() => scrollRail(sellerRail.current, -1)}><ArrowLeft size={17} /></button><button className="round-control" type="button" aria-label="Scroll seller listings right" onClick={() => scrollRail(sellerRail.current, 1)}><ArrowRight size={17} /></button></div></div>
+      <section className="listing-section seller-section" aria-labelledby="seller-heading"><div className="section-head"><div className="section-title-wrap"><span className="section-index">01</span><div><div className="section-kicker">AGRICULTURAL PRODUCE</div><div className="section-heading-line"><h2 id="seller-heading">On the market <span className="count-badge">{visibleSellers.length}</span></h2><button className="produce-stats-trigger" type="button" aria-haspopup="dialog" onClick={(event) => openProduceStats("sellerListings", event.currentTarget)}>Market graph</button></div></div></div><div className="section-controls"><button className="button button-outline section-post" type="button" disabled={busyActions.has("open-sell")} onClick={() => void openListing("sell")}>{busyActions.has("open-sell") ? "Opening…" : <><Plus size={15} /> Sell produce</>}</button><button className="round-control" type="button" aria-label="Scroll seller listings left" onClick={() => scrollRail(sellerRail.current, -1)}><ArrowLeft size={17} /></button><button className="round-control" type="button" aria-label="Scroll seller listings right" onClick={() => scrollRail(sellerRail.current, 1)}><ArrowRight size={17} /></button></div></div>
         {query && !visibleSellers.length ? <div className="empty-search">{`No products match “${query}”.`}</div> : <div className="seller-rail" ref={sellerRail} style={{ gridTemplateRows: `repeat(${sellerCardsPerColumn}, max-content)` }}>{visibleSellers.map((listing) => {
           const isReserved = Boolean(listing.reservation_status) || listing.marketplace_state === "reserved";
           const isCheckoutUnavailable = (listing.marketplace_state != null && listing.marketplace_state !== "available") || listing.is_active === false || listing.status !== "approved";
@@ -4490,7 +4699,7 @@ export default function Marketplace() {
         <div className="rail-hint"><span>SCROLL TO EXPLORE</span><span className="rail-line" /><ArrowRight size={14} /></div>
       </section>
 
-      <section className="listing-section buyer-section" aria-labelledby="buyer-heading"><div className="section-head"><div className="section-title-wrap"><span className="section-index buyer-index">02</span><div><div className="section-kicker">MARKET DEMAND</div><h2 id="buyer-heading">Buyer requests <span className="count-badge count-badge-light">{visibleBuyers.length}</span></h2></div></div><div className="section-controls"><button className="button button-lime section-post" type="button" disabled={busyActions.has("open-buy")} onClick={() => void openListing("buy")}>{busyActions.has("open-buy") ? "Opening…" : <><Plus size={15} /> Post a request</>}</button><button className="round-control round-control-light" type="button" aria-label="Scroll buyer requests left" onClick={() => scrollRail(buyerRail.current, -1)}><ArrowLeft size={17} /></button><button className="round-control round-control-light" type="button" aria-label="Scroll buyer requests right" onClick={() => scrollRail(buyerRail.current, 1)}><ArrowRight size={17} /></button></div></div>
+      <section className="listing-section buyer-section" aria-labelledby="buyer-heading"><div className="section-head"><div className="section-title-wrap"><span className="section-index buyer-index">02</span><div><div className="section-kicker">MARKET DEMAND</div><div className="section-heading-line"><h2 id="buyer-heading">Buyer requests <span className="count-badge count-badge-light">{visibleBuyers.length}</span></h2><button className="produce-stats-trigger" type="button" aria-haspopup="dialog" onClick={(event) => openProduceStats("buyerRequests", event.currentTarget)}>Demand graph</button></div></div></div><div className="section-controls"><button className="button button-lime section-post" type="button" disabled={busyActions.has("open-buy")} onClick={() => void openListing("buy")}>{busyActions.has("open-buy") ? "Opening…" : <><Plus size={15} /> Post a request</>}</button><button className="round-control round-control-light" type="button" aria-label="Scroll buyer requests left" onClick={() => scrollRail(buyerRail.current, -1)}><ArrowLeft size={17} /></button><button className="round-control round-control-light" type="button" aria-label="Scroll buyer requests right" onClick={() => scrollRail(buyerRail.current, 1)}><ArrowRight size={17} /></button></div></div>
         {query && !visibleBuyers.length ? <div className="empty-search empty-search-dark">{`No requests match “${query}”.`}</div> : <div className="buyer-rail" ref={buyerRail} style={{ gridTemplateRows: `repeat(${buyerCardsPerColumn}, max-content)` }}>{visibleBuyers.map((request) => {
           const isOwnRequest = role === "user" && (request.is_own || request.user_id === userId);
           return <article className="buyer-card" key={request.id}>
@@ -4775,6 +4984,7 @@ export default function Marketplace() {
         {pendingBuyers.map((item) => <StaffTaskClaim type="buyer_request_review" taskId={String(item.id)} enabled={false} onNotice={setNotice} key={`review-buyer-${item.id}`}>{({ canAct }) => <article className="submission-item review-item"><div className="submission-title"><h3>{item.produce}</h3><span className="submission-status status-pending">Buyer request</span></div><p>{item.weight} {item.unit} · {produceDetails(item.color, item.quality)}</p><p>{money(item.offer, item.currency)} · {item.buyer} · {item.phone} · {item.email}</p><textarea className="review-message" aria-label={`Rejection message for ${item.produce}`} placeholder="Message to buyer (required to reject)" value={rejectionMessages[`buyer-${item.id}`] ?? ""} disabled={!canAct} onChange={(event) => updateReviewMessage(`buyer-${item.id}`, event.target.value)} /><div className="submission-actions"><button className="button button-dark" type="button" disabled={!canAct} onClick={() => void reviewSubmission("buyer", item.id, true)}>Approve</button><button className="button button-outline" type="button" disabled={!canAct} onClick={() => void reviewSubmission("buyer", item.id, false)}>Reject</button></div></article>}</StaffTaskClaim>)}
         {!pendingSellers.length && !pendingBuyers.length && <div className="empty-search">The review queue is clear.</div>}</div></>}
     </section></div>}
+    {produceStatsOverlay}
     {galleryViewerOverlay}
   </main>;
 }
