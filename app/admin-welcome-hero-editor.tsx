@@ -500,8 +500,17 @@ export default function AdminWelcomeHeroEditor({
       </>}
       <label className="field-label">Sell produce button label<input className="text-input" maxLength={32} value={draft.sellLabel} onChange={(event) => update("sellLabel", event.target.value)} /></label>
       <label className="field-label">Request button label<input className="text-input" maxLength={32} value={draft.requestLabel} onChange={(event) => update("requestLabel", event.target.value)} /></label>
-      <label className="field-label">Explore produce link label<input className="text-input" maxLength={80} value={draft.exploreLinkLabel} onChange={(event) => update("exploreLinkLabel", event.target.value)} /></label>
-      <label className="field-label">Buyer browse link label<input className="text-input" maxLength={80} value={draft.buyerBrowseLinkLabel} onChange={(event) => update("buyerBrowseLinkLabel", event.target.value)} /></label>
+      <div className="admin-welcome-hero-link-layouts">
+        <label className="field-label">Explore produce link label<input className="text-input" maxLength={80} value={draft.exploreLinkLabel} onChange={(event) => update("exploreLinkLabel", event.target.value)} /></label>
+        <label className="field-label">Buyer browse link label<input className="text-input" maxLength={80} value={draft.buyerBrowseLinkLabel} onChange={(event) => update("buyerBrowseLinkLabel", event.target.value)} /></label>
+        <label className="field-label">Hero height
+          <select className="text-input" value={draft.heightMode} onChange={(event) => update("heightMode", event.target.value as WelcomeHeroSettings["heightMode"])}>
+            <option value="default">Default</option>
+            <option value="fit-screen">Fit available screen</option>
+            <option value="full-screen">Full screen</option>
+          </select>
+        </label>
+      </div>
       <fieldset className="admin-welcome-hero-position-control admin-welcome-header-control">
         <legend>Public marketplace header</legend>
         <p>Desktop and phone header settings are independent. Admin and staff headers stay the same.</p>
@@ -527,13 +536,6 @@ export default function AdminWelcomeHeroEditor({
           </label>
         </fieldset>
       </fieldset>
-      <label className="field-label">Hero height
-        <select className="text-input" value={draft.heightMode} onChange={(event) => update("heightMode", event.target.value as WelcomeHeroSettings["heightMode"])}>
-          <option value="default">Default</option>
-          <option value="fit-screen">Fit available screen</option>
-          <option value="full-screen">Full screen</option>
-        </select>
-      </label>
       <details className="admin-welcome-hero-position-panel" open>
         <summary>Element positions <span>Adjust each group independently; use the live preview to avoid overlap.</span></summary>
         <div className="admin-welcome-hero-position-layouts">
