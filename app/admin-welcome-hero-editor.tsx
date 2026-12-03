@@ -489,7 +489,10 @@ export default function AdminWelcomeHeroEditor({
         <button className={previewMobile ? "is-active" : ""} type="button" aria-pressed={previewMobile} onClick={() => setPreviewMobile(true)}>Mobile</button>
       </div>
     </div>
-    <div className={`admin-welcome-hero-preview${previewMobile ? " is-mobile" : ""}`}>
+    <div
+      className={`admin-welcome-hero-preview${previewMobile ? " is-mobile" : ""}`}
+      data-height-mode={previewSettings.heightMode}
+    >
       <WelcomeHero settings={previewSettings} marketHoursLoaded marketHoursError="" marketIsOpen preview previewMobile={previewMobile} />
     </div>
     <div className="admin-welcome-hero-fields">
