@@ -3,8 +3,6 @@
 
 .admin-public-header-preview-menu { position: relative; border: 0; border-radius: 0; transform: translateY(2px); }
 
-.admin-public-header-preview-menu::before { position: absolute; inset: 5px; border: 1px solid var(--line); border-radius: 50%; content: ""; pointer-events: none; }
-
 .market-welcome-hero { --welcome-stable-viewport-height: 100vh; position: relative; min-height: clamp(360px, 39vw, 470px); display: flex; align-items: center; overflow: hidden; margin: 18px 0 24px; padding: clamp(32px, 5vw, 68px); border: 1px solid #264a3b; border-radius: 5px; background-color: var(--welcome-background-color, #112e26); background-image: radial-gradient(ellipse at 82% 25%, rgba(198, 164, 83, .18), transparent 35%), linear-gradient(110deg, #112e26, #173c2f 62%, #315c3f); background-position: right 42%; background-repeat: no-repeat; background-size: min(78vw, 980px) auto; color: #f7f5eb; }
 
 .market-welcome-hero:not(.is-preview) { margin: 18px calc(0px - clamp(18px, 3vw, 48px)) 24px; border: 0; border-radius: 0; }
