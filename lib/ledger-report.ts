@@ -4,7 +4,7 @@ import { jsPDF } from "jspdf";
 export type LedgerReportEntry = {
   id: number;
   seller_name: string;
-  mineral_name: string;
+  produce_name: string;
   seller_price: string;
   platform_fee_rate: number;
   platform_fee_amount: string;
@@ -106,7 +106,7 @@ export function downloadLedgerExcel(entries: LedgerReportEntry[], totals: Ledger
     ...entries.map((entry) => [
       new Date(entry.created_at).toLocaleString(),
       entry.seller_name,
-      entry.mineral_name,
+      entry.produce_name,
       entry.listing_type === "batch" ? "Batch" : "Single piece",
       entry.status,
       Number(entry.seller_price),
@@ -200,7 +200,7 @@ export function downloadLedgerPdf(entries: LedgerReportEntry[], totals: LedgerRe
     const values = [
       new Date(entry.created_at).toLocaleString(),
       entry.seller_name,
-      `${entry.mineral_name} (${entry.listing_type === "batch" ? "Batch" : "Single"})`,
+      `${entry.produce_name} (${entry.listing_type === "batch" ? "Batch" : "Single"})`,
       entry.status,
       formatMoney(Number(entry.seller_price), entry.currency),
       `${formatMoney(Number(entry.platform_fee_amount), entry.currency)} (${(entry.platform_fee_rate * 100).toFixed(0)}%)`,

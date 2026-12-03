@@ -96,7 +96,7 @@ begin
       return jsonb_build_object(
         'deleted', true,
         'image_path', listing_row.image_path,
-        'stone_certificate_path', listing_row.stone_certificate_path
+        'product_certificate_path', listing_row.product_certificate_path
       );
     end if;
 

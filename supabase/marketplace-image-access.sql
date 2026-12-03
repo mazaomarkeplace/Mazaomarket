@@ -1,7 +1,7 @@
-drop policy if exists "Public can read approved mineral images" on storage.objects;
-create policy "Public can read approved mineral images" on storage.objects for select to anon, authenticated
+drop policy if exists "Public can read approved produce images" on storage.objects;
+create policy "Public can read approved produce images" on storage.objects for select to anon, authenticated
 using (
-  bucket_id = 'mineral-images'
+  bucket_id = 'produce-images'
   and exists (
     select 1
     from public.marketplace_listings

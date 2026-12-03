@@ -63,8 +63,8 @@ export async function GET(request: Request) {
     const requestIds = [...new Set((threads ?? []).map((thread) => thread.request_id))];
     const accountIds = [...new Set((threads ?? []).flatMap((thread) => [thread.seller_id, thread.buyer_id]))];
     const [{ data: offers, error: offerError }, { data: requests, error: requestError }, { data: accounts, error: accountError }] = await Promise.all([
-      admin.from("marketplace_private_offers").select("id, thread_id, attempt_number, mineral_name, listing_type, weight, unit, smallest_stone_weight, largest_stone_weight, stone_weight_unit, color, shape, quality, image_path, certificate_path, certificate_file_name, certificate_content_type, decline_reason, decline_explanation, declined_at, country, region, district, seller_amount, platform_fee_rate, platform_fee_amount, total_price, currency, status, availability_confirmed_at, checkout_deadline, created_at").in("thread_id", threadIds).order("attempt_number"),
-      admin.from("buy_requests").select("id, mineral_name, weight, unit, color, shape, quality, offer, currency, location")
+      admin.from("marketplace_private_offers").select("id, thread_id, attempt_number, produce_name, listing_type, weight, unit, smallest_package_weight, largest_package_weight, package_weight_unit, color, shape, quality, image_path, product_certificate_path, product_certificate_file_name, product_certificate_content_type, decline_reason, decline_explanation, declined_at, country, region, district, seller_amount, platform_fee_rate, platform_fee_amount, total_price, currency, status, availability_confirmed_at, checkout_deadline, created_at").in("thread_id", threadIds).order("attempt_number"),
+      admin.from("buy_requests").select("id, produce_name, weight, unit, color, shape, quality, offer, currency, location")
         .in("id", requestIds),
       admin.from("website_accounts").select("id, username").in("id", accountIds),
     ]);
@@ -90,9 +90,9 @@ export async function GET(request: Request) {
     const safeOffers = await Promise.all(visibleOffers.map(async (offer) => {
       const {
         image_path: imagePath,
-        certificate_path: certificatePath,
-        certificate_file_name: certificateFileName,
-        certificate_content_type: certificateContentType,
+        product_certificate_path: certificatePath,
+        product_certificate_file_name: certificateFileName,
+        product_certificate_content_type: certificateContentType,
         seller_amount: sellerAmount,
         platform_fee_rate: platformFeeRate,
         platform_fee_amount: platformFeeAmount,
@@ -100,7 +100,7 @@ export async function GET(request: Request) {
       } = offer;
       let signedImageUrl: string | null = null;
       if (imagePath) {
-        const { data: signed, error } = await admin.storage.from("mineral-images").createSignedUrl(imagePath, 3600);
+        const { data: signed, error } = await admin.storage.from("produce-images").createSignedUrl(imagePath, 3600);
         if (error || !signed?.signedUrl) throw error ?? new Error("Could not sign a private offer image.");
         signedImageUrl = signed.signedUrl;
       }
@@ -119,8 +119,8 @@ export async function GET(request: Request) {
             : {}),
           signed_image_url: signedImageUrl,
           signed_certificate_url: signedCertificateUrl,
-          certificate_file_name: certificateFileName,
-          certificate_content_type: certificateContentType,
+          product_certificate_file_name: certificateFileName,
+          product_certificate_content_type: certificateContentType,
         },
       };
     }));
@@ -241,14 +241,18 @@ export async function POST(request: Request) {
       }
       const weight = numeric(body.weight);
       const sellerAmount = numeric(body.sellerAmount);
-      const smallest = body.smallestStoneWeight === "" || body.smallestStoneWeight === null || body.smallestStoneWeight === undefined
-        ? null : numeric(body.smallestStoneWeight);
-      const largest = body.largestStoneWeight === "" || body.largestStoneWeight === null || body.largestStoneWeight === undefined
-        ? null : numeric(body.largestStoneWeight);
+      const unit = text(body.unit, 20);
+      const processing = text(body.shape, 20);
+      const smallest = body.smallestPackageWeight === "" || body.smallestPackageWeight === null || body.smallestPackageWeight === undefined
+        ? null : numeric(body.smallestPackageWeight);
+      const largest = body.largestPackageWeight === "" || body.largestPackageWeight === null || body.largestPackageWeight === undefined
+        ? null : numeric(body.largestPackageWeight);
       const imageData = typeof body.imageData === "string" ? body.imageData : "";
       const imageMatch = /^data:image\/jpeg;base64,([A-Za-z\d+/=]+)$/.exec(imageData);
       if (!Number.isSafeInteger(requestId) || requestId < 1 || (threadId !== null && !uuidPattern.test(threadId))
         || weight === null || sellerAmount === null || !imageMatch || imageMatch[1].length > 7_000_000
+        || !["kg", "tons", "bags"].includes(unit ?? "")
+        || !["Processed", "Unprocessed"].includes(processing ?? "")
         || ((body.listingType === "batch") && (smallest === null || largest === null))) {
         return NextResponse.json({ error: "Enter valid product details and price, and attach a product photo." }, { status: 400 });
       }
@@ -279,7 +283,7 @@ export async function POST(request: Request) {
         certificatePath = `${accountId}/${randomUUID()}.${extension}`;
       }
       const imagePath = `${accountId}/${randomUUID()}.jpg`;
-      const { error: uploadError } = await admin.storage.from("mineral-images").upload(imagePath, imageBytes, {
+      const { error: uploadError } = await admin.storage.from("produce-images").upload(imagePath, imageBytes, {
         contentType: "image/jpeg",
       });
       if (uploadError) throw uploadError;
@@ -293,7 +297,7 @@ export async function POST(request: Request) {
             { contentType: certificateContentType },
           );
           if (certificateUploadError) {
-            await admin.storage.from("mineral-images").remove([imagePath]);
+            await admin.storage.from("produce-images").remove([imagePath]);
             throw certificateUploadError;
           }
           uploadedCertificatePath = certificatePath;
@@ -303,15 +307,15 @@ export async function POST(request: Request) {
         p_seller_id: accountId,
         p_request_id: requestId,
         p_thread_id: threadId,
-        p_mineral_name: text(body.mineralName, 120),
+        p_produce_name: text(body.produceName, 120),
         p_listing_type: text(body.listingType, 20),
         p_weight: weight,
-        p_unit: text(body.unit, 20),
-        p_smallest_stone_weight: smallest,
-        p_largest_stone_weight: largest,
-        p_stone_weight_unit: text(body.stoneWeightUnit, 20) || null,
+        p_unit: unit,
+        p_smallest_package_weight: smallest,
+        p_largest_package_weight: largest,
+        p_package_weight_unit: text(body.packageWeightUnit, 20) || null,
         p_color: text(body.color, 100) || "Not specified",
-        p_shape: "Uncut",
+        p_shape: processing,
         p_quality: text(body.quality, 200) || "Not specified",
         p_image_path: imagePath,
         p_country: text(body.country, 100),
@@ -321,20 +325,20 @@ export async function POST(request: Request) {
         p_currency: text(body.currency, 3),
       });
       if (error) {
-        await admin.storage.from("mineral-images").remove([imagePath]);
+        await admin.storage.from("produce-images").remove([imagePath]);
         if (uploadedCertificatePath) await admin.storage.from("private-offer-certificates").remove([uploadedCertificatePath]);
         return fail(error);
       }
       if (uploadedCertificatePath && typeof offerId === "string") {
         const { error: metadataError } = await admin.from("marketplace_private_offers")
           .update({
-            certificate_path: uploadedCertificatePath,
-            certificate_file_name: certificateFileName,
-            certificate_content_type: certificateContentType,
+            product_certificate_path: uploadedCertificatePath,
+            product_certificate_file_name: certificateFileName,
+            product_certificate_content_type: certificateContentType,
           })
           .eq("id", offerId);
         if (metadataError) {
-          await admin.storage.from("mineral-images").remove([imagePath]);
+          await admin.storage.from("produce-images").remove([imagePath]);
           await admin.storage.from("private-offer-certificates").remove([uploadedCertificatePath]);
           throw metadataError;
         }
@@ -406,25 +410,31 @@ export async function POST(request: Request) {
       const offerId = text(body.offerId, 36);
       if (!uuidPattern.test(offerId)) return NextResponse.json({ error: "Choose a valid private offer." }, { status: 400 });
       const weight = numeric(body.weight);
-      const smallest = body.smallestStoneWeight === "" || body.smallestStoneWeight === null || body.smallestStoneWeight === undefined
-        ? null : numeric(body.smallestStoneWeight);
-      const largest = body.largestStoneWeight === "" || body.largestStoneWeight === null || body.largestStoneWeight === undefined
-        ? null : numeric(body.largestStoneWeight);
-      if (weight === null || (body.listingType === "batch" && (smallest === null || largest === null))) {
+      const smallest = body.smallestPackageWeight === "" || body.smallestPackageWeight === null || body.smallestPackageWeight === undefined
+        ? null : numeric(body.smallestPackageWeight);
+      const largest = body.largestPackageWeight === "" || body.largestPackageWeight === null || body.largestPackageWeight === undefined
+        ? null : numeric(body.largestPackageWeight);
+      const unit = text(body.unit, 20);
+      const listingType = text(body.listingType, 20);
+      const processing = text(body.shape, 20);
+      if (weight === null || !["kg", "tons", "bags"].includes(unit ?? "")
+        || !["single", "batch"].includes(listingType ?? "")
+        || !["Processed", "Unprocessed"].includes(processing ?? "")
+        || (listingType === "batch" && (smallest === null || largest === null))) {
         return NextResponse.json({ error: "Enter valid final product details." }, { status: 400 });
       }
       const { error } = await admin.rpc("confirm_marketplace_private_offer", {
         p_seller_id: accountId,
         p_offer_id: offerId,
-        p_mineral_name: text(body.mineralName, 120),
-        p_listing_type: text(body.listingType, 20),
+        p_produce_name: text(body.produceName, 120),
+        p_listing_type: listingType,
         p_weight: weight,
-        p_unit: text(body.unit, 20),
-        p_smallest_stone_weight: smallest,
-        p_largest_stone_weight: largest,
-        p_stone_weight_unit: text(body.stoneWeightUnit, 20) || null,
+        p_unit: unit,
+        p_smallest_package_weight: smallest,
+        p_largest_package_weight: largest,
+        p_package_weight_unit: text(body.packageWeightUnit, 20) || null,
         p_color: text(body.color, 100),
-        p_shape: text(body.shape, 20),
+        p_shape: processing,
         p_quality: text(body.quality, 200),
         p_country: text(body.country, 100),
         p_region: text(body.region, 100),

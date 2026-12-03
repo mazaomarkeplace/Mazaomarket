@@ -84,7 +84,7 @@ begin
       and is_active = true
       and marketplace_state = 'available';
     if not found then
-      raise exception 'This mineral is already reserved or is no longer available.'
+      raise exception 'This produce is already reserved or is no longer available.'
         using errcode = '22023';
     end if;
   end if;

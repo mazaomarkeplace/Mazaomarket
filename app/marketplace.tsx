@@ -26,8 +26,8 @@ import { calculateListingPrice } from "@/lib/listing-pricing";
 import { MARKET_TIME_ZONE, type MarketHoursSchedule } from "@/lib/market-hours";
 import { isStaffPermission, STAFF_PERMISSION_OPTIONS, type StaffPermission } from "@/lib/staff-permissions";
 
-type Unit = "kg" | "tons";
-type StoneWeightUnit = "kg";
+type Unit = "kg" | "tons" | "bags";
+type PackageWeightUnit = "kg";
 type ListingType = "single" | "batch";
 type Currency = "TZS" | "USD";
 type AdminPanel = "review" | "ledger" | "translations" | "homepage" | "accounts" | "subscriptions" | "listing-fee" | "market-hours" | "orders" | "delivery" | "order-time-limits" | "payment-instructions" | "user-guide" | "support" | "staff" | "staff-chat";
@@ -47,20 +47,20 @@ function parseStaffRoleDetails(value: unknown): StaffRoleDetails[] {
 }
 type CertificateSubmission = { id: string; kind: CertificateKind; status: CertificateStatus; review_message: string | null; file_name: string; signed_url: string; created_at: string };
 type AdminCertificate = CertificateSubmission & { website_user_id: string; account?: { username: string; display_name: string; email?: string } };
-type Seller = { id: number; user_id?: string; is_own?: boolean; website_account_seller?: boolean; reservation_status?: string | null; marketplace_state?: string; is_active?: boolean; mineral: string; color?: string; comment?: string; listing_type?: ListingType; weight: string; unit: Unit; smallest_stone_weight?: string; largest_stone_weight?: string; stone_weight_unit?: StoneWeightUnit; seller_price?: string; platform_fee_rate?: number; platform_fee_amount?: string; price: string; currency: Currency; seller: string; location: string; country?: string; region?: string; district?: string; street?: string; email: string; phone: string; image: string; image_path?: string | null; image_gallery_paths?: string[]; image_gallery?: string[]; stone_certificate_path?: string | null; stone_certificate_url?: string | null; verified_seller?: boolean; accent: string; status: SubmissionStatus; review_message?: string | null };
-type Buyer = { id: number; user_id?: string; is_own?: boolean; offer_enabled?: boolean; mineral: string; weight: string; unit: Unit; color: string; shape: "Cut" | "Uncut"; quality: string; offer: string; currency: Currency; buyer: string; location: string; email: string; phone: string; status: SubmissionStatus; review_message?: string | null };
-type AccountMarketListing = Pick<Seller, "id" | "mineral" | "color" | "comment" | "listing_type" | "weight" | "unit" | "smallest_stone_weight" | "largest_stone_weight" | "stone_weight_unit" | "seller_price" | "platform_fee_rate" | "platform_fee_amount" | "price" | "currency" | "location" | "image"> & {
+type Seller = { id: number; user_id?: string; is_own?: boolean; website_account_seller?: boolean; reservation_status?: string | null; marketplace_state?: string; is_active?: boolean; produce: string; color?: string; comment?: string; listing_type?: ListingType; weight: string; unit: Unit; smallest_package_weight?: string; largest_package_weight?: string; package_weight_unit?: PackageWeightUnit; seller_price?: string; platform_fee_rate?: number; platform_fee_amount?: string; price: string; currency: Currency; seller: string; location: string; country?: string; region?: string; district?: string; street?: string; email: string; phone: string; image: string; image_path?: string | null; image_gallery_paths?: string[]; image_gallery?: string[]; product_certificate_path?: string | null; product_certificate_url?: string | null; verified_seller?: boolean; accent: string; status: SubmissionStatus; review_message?: string | null };
+type Buyer = { id: number; user_id?: string; is_own?: boolean; offer_enabled?: boolean; produce: string; weight: string; unit: Unit; color: string; shape: "Processed" | "Unprocessed"; quality: string; offer: string; currency: Currency; buyer: string; location: string; email: string; phone: string; status: SubmissionStatus; review_message?: string | null };
+type AccountMarketListing = Pick<Seller, "id" | "produce" | "color" | "comment" | "listing_type" | "weight" | "unit" | "smallest_package_weight" | "largest_package_weight" | "package_weight_unit" | "seller_price" | "platform_fee_rate" | "platform_fee_amount" | "price" | "currency" | "location" | "image"> & {
   can_manage: boolean;
   manage_block_reason?: string | null;
 };
-type AccountWantedMineral = Pick<Buyer, "id" | "mineral" | "weight" | "unit" | "color" | "shape" | "quality" | "offer" | "currency" | "location"> & {
+type AccountWantedProduce = Pick<Buyer, "id" | "produce" | "weight" | "unit" | "color" | "shape" | "quality" | "offer" | "currency" | "location"> & {
   marketplace_status?: "available" | "temporarily_unavailable";
   can_manage: boolean;
   manage_block_reason?: string | null;
 };
 type AccountWantedRequest = {
   id: number;
-  mineral_name: string;
+  produce_name: string;
   weight: string | number;
   unit: Unit;
   color: string;
@@ -69,7 +69,7 @@ type AccountWantedRequest = {
   offer: string | number;
   currency: Currency;
   location: string;
-  marketplace_status?: AccountWantedMineral["marketplace_status"];
+  marketplace_status?: AccountWantedProduce["marketplace_status"];
   can_manage: boolean;
   manage_block_reason?: string | null;
 };
@@ -78,20 +78,20 @@ type SubmissionCounts = { total: number; pending: number; approved: number; reje
 type WebsiteDraft = { kind: "seller" | "buyer"; payload: Record<string, string | number>; image_path: string | null; image_url?: string; image_gallery_paths?: string[]; image_gallery_urls?: string[]; updated_at: string };
 type SalesLedgerTotals = Record<Currency, { transactions: number; grossSales: number; sellerAmount: number; marketplaceFee: number }>;
 type SalesLedgerPeriod = { today: SalesLedgerTotals; thisWeek: SalesLedgerTotals; thisMonth: SalesLedgerTotals; thisYear: SalesLedgerTotals };
-type SalesLedgerTransaction = { itemId: string; orderId: string; controlNumber: string; verifiedAt: string; mineralName: string; status: string; currency: Currency; grossSales: number; sellerAmount: number; marketplaceFee: number; feeRate: number };
+type SalesLedgerTransaction = { itemId: string; orderId: string; controlNumber: string; verifiedAt: string; produceName: string; status: string; currency: Currency; grossSales: number; sellerAmount: number; marketplaceFee: number; feeRate: number };
 type SalesLedgerData = { periods: SalesLedgerPeriod; transactions: SalesLedgerTransaction[]; timeZone: string };
 type SalesLedgerPeriodFilter = "all" | "today" | "thisWeek" | "thisMonth" | "thisYear";
 type SubscriptionPlan = { id: string; months: number; price_tzs: string; price_usd: string; is_active: boolean; updated_at?: string };
 type SubscriptionPaymentMethod = { method: string; accountNumber: string };
 type AccountSubscription = { id: string; website_user_id?: string; plan_id: string | null; months: number; currency: Currency; amount: string; status: "pending" | "active" | "expired" | "rejected"; requested_at: string; starts_at: string | null; expires_at: string | null; paid_at: string | null; payment_reference?: string | null; payment_receipt_url?: string | null; review_note?: string | null; account?: { display_name: string; username: string; email: string } | null };
 type EditingSubmission = { kind: "seller"; item: Seller } | { kind: "buyer"; item: Buyer } | null;
-type Dialog = "create" | "signin" | "forgot-password" | "sell" | "buy" | "review" | "submissions" | "subscription" | "my-market-minerals" | "my-wanted-minerals" | "my-licenses" | "commerce" | "bank-information" | "private-offer" | "certificate-ready" | "support" | "signout" | null;
+type Dialog = "create" | "signin" | "forgot-password" | "sell" | "buy" | "review" | "submissions" | "subscription" | "my-market-produce" | "my-wanted-produce" | "my-licenses" | "commerce" | "bank-information" | "private-offer" | "certificate-ready" | "support" | "signout" | null;
 
-const SELLERS_STORAGE_KEY = "madinimarket:sellers:v1";
-const BUYERS_STORAGE_KEY = "madinimarket:buyers:v1";
-const USER_STORAGE_KEY = "madinimarket:user:v1";
+const SELLERS_STORAGE_KEY = "mazaomarket:sellers:v1";
+const BUYERS_STORAGE_KEY = "mazaomarket:buyers:v1";
+const USER_STORAGE_KEY = "mazaomarket:user:v1";
 const SALES_LEDGER_PAGE_SIZE = 25;
-const signedMineralImageUrls = new Map<string, { url: string; expiresAt: number }>();
+const signedProduceImageUrls = new Map<string, { url: string; expiresAt: number }>();
 
 function salesLedgerPeriodKeys(date: Date, timeZone: string) {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -197,17 +197,21 @@ function defaultStaffPanel(permissions: StaffPermission[]): AdminPanel {
   if (permissions.includes("homepage_headlines")) return "homepage";
   return "delivery";
 }
-const weightInGrams = (weight: number, unit: Unit | StoneWeightUnit) =>
-  weight * ({ kg: 1_000, tons: 1_000_000 }[unit]);
+const weightInKilograms = (weight: number, unit: Unit | PackageWeightUnit) =>
+  unit === "kg" ? weight : unit === "tons" ? weight * 1_000 : null;
 const isValidBatchWeightRange = (
   totalWeight: number,
   totalUnit: Unit,
   smallestWeight: number,
   largestWeight: number,
-  stoneUnit: StoneWeightUnit,
-) =>
-  smallestWeight <= largestWeight &&
-  weightInGrams(largestWeight, stoneUnit) <= weightInGrams(totalWeight, totalUnit);
+  packageUnit: PackageWeightUnit,
+) => {
+  if (smallestWeight > largestWeight) return false;
+  const totalWeightInKilograms = weightInKilograms(totalWeight, totalUnit);
+  const largestPackageWeightInKilograms = weightInKilograms(largestWeight, packageUnit);
+  return totalWeightInKilograms === null ||
+    (largestPackageWeightInKilograms !== null && largestPackageWeightInKilograms <= totalWeightInKilograms);
+};
 
 function readStoredArray<T>(key: string): T[] {
   try {
@@ -220,7 +224,7 @@ function readStoredArray<T>(key: string): T[] {
   }
 }
 
-async function storeMineralPhoto(file: File): Promise<string> {
+async function storeProducePhoto(file: File): Promise<string> {
   const bitmap = await createImageBitmap(file);
   const side = 800;
   const sourceSide = Math.min(bitmap.width, bitmap.height);
@@ -246,25 +250,25 @@ async function storeMineralPhoto(file: File): Promise<string> {
   return canvas.toDataURL("image/jpeg", 0.82);
 }
 
-async function getSignedMineralImageUrl(
+async function getSignedProduceImageUrl(
   supabase: ReturnType<typeof getSupabaseBrowserClient>,
   imagePath: string,
   refreshedUrl?: string,
 ) {
-  const cached = signedMineralImageUrls.get(imagePath);
+  const cached = signedProduceImageUrls.get(imagePath);
   if (cached && cached.expiresAt > Date.now() + 30_000) return cached.url;
 
   try {
     let url = refreshedUrl ?? "";
     if (!url) {
-      const { data, error } = await supabase.storage.from("mineral-images").createSignedUrl(imagePath, 3600);
+      const { data, error } = await supabase.storage.from("produce-images").createSignedUrl(imagePath, 3600);
       if (error) throw error;
       url = data.signedUrl;
     }
-    if (url) signedMineralImageUrls.set(imagePath, { url, expiresAt: Date.now() + 50 * 60 * 1000 });
+    if (url) signedProduceImageUrls.set(imagePath, { url, expiresAt: Date.now() + 50 * 60 * 1000 });
     return url;
   } catch (error) {
-    console.error("Could not create a signed mineral image URL.", error);
+    console.error("Could not create a signed produce image URL.", error);
     return "";
   }
 }
@@ -310,7 +314,7 @@ async function loadMarketplaceListings(includeOwnSubmissions = false, adminAcces
   const loadPublicBuyerRows = async () => {
     const attempts = [
       () => supabase.from("marketplace_buy_requests").select("*").order("created_at", { ascending: false }),
-        () => supabase.from("buy_requests").select("id, mineral_name, weight, unit, color, shape, quality, offer, currency, location, status, created_at, is_active").eq("status", "approved").eq("is_active", true).order("created_at", { ascending: false }),
+        () => supabase.from("buy_requests").select("id, produce_name, weight, unit, color, shape, quality, offer, currency, location, status, created_at, is_active").eq("status", "approved").eq("is_active", true).order("created_at", { ascending: false }),
     ];
 
     for (const attempt of attempts) {
@@ -373,16 +377,16 @@ async function loadMarketplaceListings(includeOwnSubmissions = false, adminAcces
   const sellers = await Promise.all(sellerRows.map(async (row) => {
     let image = "";
     if (row.image_path) {
-      image = await getSignedMineralImageUrl(supabase, row.image_path, row.signed_image_url);
+      image = await getSignedProduceImageUrl(supabase, row.image_path, row.signed_image_url);
     }
     const imageGalleryPaths = Array.isArray(row.image_gallery_paths)
       ? row.image_gallery_paths.filter((path: unknown): path is string => typeof path === "string")
       : [];
     const imageGallery = Array.isArray(row.signed_image_gallery_urls)
       ? row.signed_image_gallery_urls.filter((url: unknown): url is string => typeof url === "string" && Boolean(url))
-      : (await Promise.all(imageGalleryPaths.map((path: string) => getSignedMineralImageUrl(supabase, path)))).filter(Boolean);
+      : (await Promise.all(imageGalleryPaths.map((path: string) => getSignedProduceImageUrl(supabase, path)))).filter(Boolean);
     return {
-      id: Number(row.id), user_id: row.website_user_id ?? row.user_id, is_own: ownedSellerListingIds.has(Number(row.id)), mineral: row.mineral_name, weight: String(row.weight),
+      id: Number(row.id), user_id: row.website_user_id ?? row.user_id, is_own: ownedSellerListingIds.has(Number(row.id)), produce: row.produce_name, weight: String(row.weight),
       color: typeof row.color === "string" ? row.color : "",
       comment: typeof row.comment === "string" ? row.comment : "",
       listing_type: row.listing_type as ListingType | undefined,
@@ -390,23 +394,23 @@ async function loadMarketplaceListings(includeOwnSubmissions = false, adminAcces
       seller_price: row.seller_price == null ? undefined : String(row.seller_price),
       platform_fee_rate: row.platform_fee_rate == null ? undefined : Number(row.platform_fee_rate),
       platform_fee_amount: row.platform_fee_amount == null ? undefined : String(row.platform_fee_amount),
-      smallest_stone_weight: row.smallest_stone_weight == null ? undefined : String(row.smallest_stone_weight),
-      largest_stone_weight: row.largest_stone_weight == null ? undefined : String(row.largest_stone_weight),
-      stone_weight_unit: row.stone_weight_unit as StoneWeightUnit | undefined,
+      smallest_package_weight: row.smallest_package_weight == null ? undefined : String(row.smallest_package_weight),
+      largest_package_weight: row.largest_package_weight == null ? undefined : String(row.largest_package_weight),
+      package_weight_unit: row.package_weight_unit as PackageWeightUnit | undefined,
       seller: row.seller_name ?? "", country: row.country, region: row.region, district: row.district,
       location: [row.district, row.region, row.country].filter(Boolean).join(", "), email: row.email ?? "", phone: row.phone ?? "",
       image, image_path: row.image_path, image_gallery_paths: imageGalleryPaths, image_gallery: imageGallery, accent: "#43866b", status: row.status as SubmissionStatus,
       reservation_status: row.reservation_status ?? null,
       marketplace_state: row.marketplace_state,
       is_active: row.is_active,
-      review_message: row.review_message, stone_certificate_path: row.stone_certificate_path ?? null,
-      stone_certificate_url: row.signed_stone_certificate_url ?? null,
+      review_message: row.review_message, product_certificate_path: row.product_certificate_path ?? null,
+      product_certificate_url: row.signed_product_certificate_url ?? null,
       verified_seller: row.verified_seller === true,
       website_account_seller: Boolean(row.website_user_id),
     } satisfies Seller;
   }));
   const buyers = buyerRows.map((row) => ({
-    id: Number(row.id), user_id: row.website_user_id ?? row.user_id, is_own: ownedBuyerRequestIds.has(Number(row.id)), mineral: row.mineral_name, weight: String(row.weight),
+    id: Number(row.id), user_id: row.website_user_id ?? row.user_id, is_own: ownedBuyerRequestIds.has(Number(row.id)), produce: row.produce_name, weight: String(row.weight),
     unit: row.unit as Unit, color: row.color, shape: row.shape as Buyer["shape"], quality: row.quality,
     offer: String(row.offer), currency: row.currency as Currency, buyer: row.buyer_name, location: row.location,
     email: row.email ?? "", phone: row.phone ?? "", status: row.status as SubmissionStatus, review_message: row.review_message,
@@ -568,7 +572,7 @@ export default function Marketplace() {
     return transactions.filter((transaction) => {
       if (salesLedgerCurrency !== "all" && transaction.currency !== salesLedgerCurrency) return false;
       if (salesLedgerStatus !== "all" && transaction.status !== salesLedgerStatus) return false;
-      if (query && !`${transaction.controlNumber} ${transaction.mineralName}`.toLocaleLowerCase().includes(query)) return false;
+      if (query && !`${transaction.controlNumber} ${transaction.produceName}`.toLocaleLowerCase().includes(query)) return false;
       if (salesLedgerPeriod !== "all" && currentPeriods && adminSalesLedger) {
         const transactionPeriods = salesLedgerPeriodKeys(new Date(transaction.verifiedAt), adminSalesLedger.timeZone);
         const periodKey = salesLedgerPeriod === "today" ? "day"
@@ -652,8 +656,8 @@ export default function Marketplace() {
   const [certificates, setCertificates] = useState<Partial<Record<CertificateKind, CertificateSubmission>>>({});
   const [certificateFiles, setCertificateFiles] = useState<Partial<Record<CertificateKind, File>>>({});
   const [adminCertificates, setAdminCertificates] = useState<AdminCertificate[]>([]);
-  const [myMarketMinerals, setMyMarketMinerals] = useState<AccountMarketListing[]>([]);
-  const [myWantedMinerals, setMyWantedMinerals] = useState<AccountWantedMineral[]>([]);
+  const [myMarketProduce, setMyMarketProduce] = useState<AccountMarketListing[]>([]);
+  const [myWantedProduce, setMyWantedProduce] = useState<AccountWantedProduce[]>([]);
   const [userAccountListSearch, setUserAccountListSearch] = useState("");
   const [userAccountListFilter, setUserAccountListFilter] = useState<"all" | "pending" | "rejected">("all");
   const [userAccountListPage, setUserAccountListPage] = useState(1);
@@ -711,7 +715,7 @@ export default function Marketplace() {
   const [sellerGalleryUrls, setSellerGalleryUrls] = useState<string[]>([]);
   const [sellerGalleryPreviewUrls, setSellerGalleryPreviewUrls] = useState<string[]>([]);
   const [sellerGallerySaving, setSellerGallerySaving] = useState(false);
-  const [galleryViewer, setGalleryViewer] = useState<{ images: string[]; mineral: string; index: number } | null>(null);
+  const [galleryViewer, setGalleryViewer] = useState<{ images: string[]; produce: string; index: number } | null>(null);
   const galleryTouchStartX = useRef<number | null>(null);
   const [storageReady, setStorageReady] = useState(false);
   const [rejectionMessages, setRejectionMessages] = useState<Record<string, string>>({});
@@ -1031,7 +1035,7 @@ export default function Marketplace() {
     };
   }, [role, staffPermissions, userId]);
 
-  const addMineralToCart = async (listing: Seller) => {
+  const addProduceToCart = async (listing: Seller) => {
     if (role !== "user") {
       setNotice("Sign in or create an account to add products to your cart.");
       setDialog("signin");
@@ -1062,14 +1066,14 @@ export default function Marketplace() {
         const nextCartListingIds = new Set<number>((cartResult.cartItems ?? []).map((item: { listing_id: number }) => Number(item.listing_id)).filter(Number.isSafeInteger));
         setCartListingIds(nextCartListingIds);
         setCartListingAccountId(userId);
-        setNotice(`${listing.mineral} added to your cart.`);
+        setNotice(`${listing.produce} added to your cart.`);
       } catch (error) {
         setNotice(error instanceof Error ? error.message : "Could not add this product to your cart.");
       }
     });
   };
 
-  const openStoneCertificate = (event: React.MouseEvent<HTMLAnchorElement>, listingId: number) => {
+  const openProductCertificate = (event: React.MouseEvent<HTMLAnchorElement>, listingId: number) => {
     event.preventDefault();
     if (role === "user") {
       const certificateTab = window.open("about:blank", "_blank");
@@ -1269,13 +1273,13 @@ export default function Marketplace() {
         if (!result.swahiliEnabled) {
           setLanguage("en");
           try {
-            localStorage.setItem("madinimarket:language:v1", "en");
+            localStorage.setItem("mazaomarket:language:v1", "en");
           } catch {
             setNotice("This browser could not update its language preference.");
           }
         } else {
           try {
-            if (localStorage.getItem("madinimarket:language:v1") === "sw") setLanguage("sw");
+            if (localStorage.getItem("mazaomarket:language:v1") === "sw") setLanguage("sw");
           } catch {
             setNotice("This browser could not load your language preference.");
           }
@@ -1437,7 +1441,7 @@ export default function Marketplace() {
     if (!swahiliEnabled && nextLanguage === "sw") return;
     setLanguage(nextLanguage);
     try {
-      localStorage.setItem("madinimarket:language:v1", nextLanguage);
+      localStorage.setItem("mazaomarket:language:v1", nextLanguage);
     } catch {
       setNotice("This browser could not save your language preference.");
     }
@@ -1746,15 +1750,15 @@ export default function Marketplace() {
     if (next === "submissions") resetUserAccountList();
     setDialog(next);
   };
-  const setOwnedWantedMinerals = (requests: AccountWantedRequest[]) => {
-    setMyWantedMinerals(requests.map((item) => ({
-      id: Number(item.id), mineral: item.mineral_name, weight: String(item.weight), unit: item.unit,
+  const setOwnedWantedProduce = (requests: AccountWantedRequest[]) => {
+    setMyWantedProduce(requests.map((item) => ({
+      id: Number(item.id), produce: item.produce_name, weight: String(item.weight), unit: item.unit,
       color: item.color, shape: item.shape, quality: item.quality, offer: String(item.offer),
       currency: item.currency, location: item.location, marketplace_status: item.marketplace_status ?? "available",
       can_manage: item.can_manage, manage_block_reason: item.manage_block_reason,
     })));
   };
-  const openAccountMarket = async (next: "my-market-minerals" | "my-wanted-minerals") => {
+  const openAccountMarket = async (next: "my-market-produce" | "my-wanted-produce") => {
     setMenuOpen(false);
     resetUserAccountList();
     await withProgress(`load-${next}`, async () => {
@@ -1763,19 +1767,19 @@ export default function Marketplace() {
           const response = await fetchWithWebsiteSession("/api/website-submissions", { cache: "no-store" });
           const result = await response.json();
           if (!response.ok) throw new Error(result.error ?? "Could not load your approved market items.");
-          setMyMarketMinerals((result.marketSellers ?? []).map((item: {
-            id: number; mineral_name: string; listing_type?: ListingType; weight: string | number; unit: Unit;
+          setMyMarketProduce((result.marketSellers ?? []).map((item: {
+            id: number; produce_name: string; listing_type?: ListingType; weight: string | number; unit: Unit;
             color?: string | null; comment?: string | null;
-            smallest_stone_weight?: string | number | null; largest_stone_weight?: string | number | null; stone_weight_unit?: StoneWeightUnit | null; price: string | number;
+            smallest_package_weight?: string | number | null; largest_package_weight?: string | number | null; package_weight_unit?: PackageWeightUnit | null; price: string | number;
             seller_price?: string | number | null; platform_fee_rate?: number | null; platform_fee_amount?: string | number | null;
             currency: Currency; country: string; region: string; district: string; signed_image_url: string;
             can_manage: boolean; manage_block_reason?: string | null;
           }) => ({
-            id: Number(item.id), mineral: item.mineral_name, color: item.color ?? "", comment: item.comment ?? "", listing_type: item.listing_type,
+            id: Number(item.id), produce: item.produce_name, color: item.color ?? "", comment: item.comment ?? "", listing_type: item.listing_type,
             weight: String(item.weight), unit: item.unit,
-            smallest_stone_weight: item.smallest_stone_weight == null ? undefined : String(item.smallest_stone_weight),
-            largest_stone_weight: item.largest_stone_weight == null ? undefined : String(item.largest_stone_weight),
-            stone_weight_unit: item.stone_weight_unit ?? undefined,
+            smallest_package_weight: item.smallest_package_weight == null ? undefined : String(item.smallest_package_weight),
+            largest_package_weight: item.largest_package_weight == null ? undefined : String(item.largest_package_weight),
+            package_weight_unit: item.package_weight_unit ?? undefined,
             seller_price: item.seller_price == null ? undefined : String(item.seller_price),
             platform_fee_rate: item.platform_fee_rate == null ? undefined : Number(item.platform_fee_rate),
             platform_fee_amount: item.platform_fee_amount == null ? undefined : String(item.platform_fee_amount),
@@ -1784,17 +1788,17 @@ export default function Marketplace() {
             image: item.signed_image_url,
             can_manage: item.can_manage, manage_block_reason: item.manage_block_reason,
           })));
-          setOwnedWantedMinerals(result.marketBuyers ?? []);
+          setOwnedWantedProduce(result.marketBuyers ?? []);
         } else {
-          setMyMarketMinerals(sellers.filter((item) => item.user_id === userId && item.status === "approved").map((item) => ({
-            id: item.id, mineral: item.mineral, color: item.color, comment: item.comment, listing_type: item.listing_type, weight: item.weight, unit: item.unit,
-            smallest_stone_weight: item.smallest_stone_weight, largest_stone_weight: item.largest_stone_weight,
-            stone_weight_unit: item.stone_weight_unit, seller_price: item.seller_price,
+          setMyMarketProduce(sellers.filter((item) => item.user_id === userId && item.status === "approved").map((item) => ({
+            id: item.id, produce: item.produce, color: item.color, comment: item.comment, listing_type: item.listing_type, weight: item.weight, unit: item.unit,
+            smallest_package_weight: item.smallest_package_weight, largest_package_weight: item.largest_package_weight,
+            package_weight_unit: item.package_weight_unit, seller_price: item.seller_price,
             platform_fee_rate: item.platform_fee_rate, platform_fee_amount: item.platform_fee_amount, price: item.price,
             currency: item.currency, location: item.location, image: item.image, can_manage: true,
           })));
-          setMyWantedMinerals(buyers.filter((item) => item.user_id === userId && item.status === "approved").map((item) => ({
-            id: item.id, mineral: item.mineral, weight: item.weight, unit: item.unit, color: item.color,
+          setMyWantedProduce(buyers.filter((item) => item.user_id === userId && item.status === "approved").map((item) => ({
+            id: item.id, produce: item.produce, weight: item.weight, unit: item.unit, color: item.color,
             shape: item.shape, quality: item.quality, offer: item.offer, currency: item.currency, location: item.location,
             marketplace_status: "available" as const, can_manage: true,
           })));
@@ -1850,7 +1854,7 @@ export default function Marketplace() {
     });
   };
   const scrollRail = (rail: HTMLDivElement | null, direction: number) => rail?.scrollBy({ left: direction * 360, behavior: "smooth" });
-  const visibleSellers = sellers.filter((item) => item.status === "approved" && `${item.mineral} ${item.color ?? ""} ${item.comment ?? ""} ${item.location}`.toLowerCase().includes(query.toLowerCase()));
+  const visibleSellers = sellers.filter((item) => item.status === "approved" && `${item.produce} ${item.color ?? ""} ${item.comment ?? ""} ${item.location}`.toLowerCase().includes(query.toLowerCase()));
   useEffect(() => {
     const rail = sellerRail.current;
     if (!rail) return;
@@ -1876,7 +1880,7 @@ export default function Marketplace() {
       window.removeEventListener("resize", updateEmptySlots);
     };
   }, [marketHoursLoaded, marketIsOpen, query, sellerCardsPerColumn, visibleSellers.length]);
-  const visibleBuyers = buyers.filter((item) => item.status === "approved" && `${item.mineral} ${item.location}`.toLowerCase().includes(query.toLowerCase()));
+  const visibleBuyers = buyers.filter((item) => item.status === "approved" && `${item.produce} ${item.location}`.toLowerCase().includes(query.toLowerCase()));
   useEffect(() => {
     const rail = buyerRail.current;
     if (!rail) return;
@@ -1914,18 +1918,18 @@ export default function Marketplace() {
     setLastUpdated(new Date());
     return listings;
   };
-  const refreshOwnedWantedMinerals = useEffectEvent(async () => {
-    if (role !== "user" || dialog !== "my-wanted-minerals") return;
+  const refreshOwnedWantedProduce = useEffectEvent(async () => {
+    if (role !== "user" || dialog !== "my-wanted-produce") return;
     const response = await fetchWithWebsiteSession("/api/website-submissions", { cache: "no-store" });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error ?? "Could not refresh your approved buying requests.");
-    setOwnedWantedMinerals(result.marketBuyers ?? []);
+    setOwnedWantedProduce(result.marketBuyers ?? []);
   });
   const refreshListingsFromRealtime = useEffectEvent(async () => {
     if (document.visibilityState !== "visible") return;
     try {
       await refreshRemoteListings(role === "user");
-      await refreshOwnedWantedMinerals();
+      await refreshOwnedWantedProduce();
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not refresh marketplace data.");
     }
@@ -1979,7 +1983,7 @@ export default function Marketplace() {
     let imageGalleryData: string[] = [];
     if (kind === "seller" && saveImage && imageFile instanceof File && imageFile.size) {
       try {
-        imageData = await storeMineralPhoto(imageFile);
+        imageData = await storeProducePhoto(imageFile);
       } catch {
         setNotice("The photo could not be saved as a draft. Please try another PNG or JPG.");
         return;
@@ -1989,7 +1993,7 @@ export default function Marketplace() {
       const selectedGalleryFiles = form.getAll("galleryImages").filter((file): file is File => file instanceof File && file.size > 0);
       if (selectedGalleryFiles.length) setSellerGallerySaving(true);
       try {
-        imageGalleryData = await Promise.all(selectedGalleryFiles.map(storeMineralPhoto));
+        imageGalleryData = await Promise.all(selectedGalleryFiles.map(storeProducePhoto));
       } catch {
         setSellerGallerySaving(false);
         setNotice("An additional photo could not be processed. Please choose another PNG or JPG.");
@@ -2528,7 +2532,7 @@ export default function Marketplace() {
         if (!result.swahiliEnabled) {
           setLanguage("en");
           try {
-            localStorage.setItem("madinimarket:language:v1", "en");
+            localStorage.setItem("mazaomarket:language:v1", "en");
           } catch {
             setNotice("Language access was updated, but this browser could not save its English preference.");
             return;
@@ -3037,12 +3041,12 @@ export default function Marketplace() {
       setBusyAccountId(null);
     }
   };
-  const deleteSubmission = async (kind: "seller" | "buyer", item: { id: number; mineral: string }) => {
+  const deleteSubmission = async (kind: "seller" | "buyer", item: { id: number; produce: string }) => {
     const description = kind === "seller" ? "produce listing" : "buyer request";
     const eligibility = kind === "seller"
       ? "Only an available listing that is not in a cart or order can be deleted."
       : "Only a request with no seller offer or purchase activity can be deleted.";
-    if (!window.confirm(`Permanently delete this ${description} for ${item.mineral}? ${eligibility} This cannot be undone.`)) return;
+    if (!window.confirm(`Permanently delete this ${description} for ${item.produce}? ${eligibility} This cannot be undone.`)) return;
 
     if (isSupabaseConfigured) {
       if (role !== "user") {
@@ -3057,8 +3061,8 @@ export default function Marketplace() {
         });
         const result = await response.json();
         if (!response.ok) { setNotice(result.error ?? "The post could not be deleted."); return; }
-        if (kind === "seller") setMyMarketMinerals((current) => current.filter((listing) => listing.id !== item.id));
-        else setMyWantedMinerals((current) => current.filter((request) => request.id !== item.id));
+        if (kind === "seller") setMyMarketProduce((current) => current.filter((listing) => listing.id !== item.id));
+        else setMyWantedProduce((current) => current.filter((request) => request.id !== item.id));
         let warning = typeof result.warning === "string" ? result.warning : "";
         try {
           await refreshRemoteListings();
@@ -3074,16 +3078,16 @@ export default function Marketplace() {
 
     if (kind === "seller") {
       setSellers((current) => current.filter((listing) => listing.id !== item.id));
-      setMyMarketMinerals((current) => current.filter((listing) => listing.id !== item.id));
+      setMyMarketProduce((current) => current.filter((listing) => listing.id !== item.id));
     } else {
       setBuyers((current) => current.filter((request) => request.id !== item.id));
-      setMyWantedMinerals((current) => current.filter((request) => request.id !== item.id));
+      setMyWantedProduce((current) => current.filter((request) => request.id !== item.id));
     }
     setNotice("Post permanently deleted.");
   };
   const editMarketPostPrice = async (
     kind: "seller" | "buyer",
-    item: AccountMarketListing | AccountWantedMineral,
+    item: AccountMarketListing | AccountWantedProduce,
   ) => {
     if (!item.can_manage) {
       setNotice(item.manage_block_reason ?? "This post cannot be changed while it is involved in a purchase.");
@@ -3127,7 +3131,7 @@ export default function Marketplace() {
             setNotice("The price was updated, but the updated post could not be displayed.");
             return;
           }
-          setMyMarketMinerals((current) => current.map((listing) => listing.id === item.id ? {
+          setMyMarketProduce((current) => current.map((listing) => listing.id === item.id ? {
             ...listing,
             seller_price: String(updated.seller_price),
             platform_fee_rate: Number(updated.platform_fee_rate),
@@ -3139,7 +3143,7 @@ export default function Marketplace() {
             setNotice("The price was updated, but the updated post could not be displayed.");
             return;
           }
-          setMyWantedMinerals((current) => current.map((request) => request.id === item.id
+          setMyWantedProduce((current) => current.map((request) => request.id === item.id
             ? { ...request, offer: String(updated.offer) }
             : request));
         }
@@ -3194,37 +3198,37 @@ export default function Marketplace() {
   const filteredAccountSubmissions = accountSubmissionEntries.filter(({ kind, item }) => {
     const matchesStatus = userAccountListFilter === "all" || item.status === userAccountListFilter;
     const matchesSearch = !userAccountListSearch.trim() ||
-      `${item.mineral} ${kind} ${item.status}`.toLocaleLowerCase().includes(userAccountListSearch.trim().toLocaleLowerCase());
+      `${item.produce} ${kind} ${item.status}`.toLocaleLowerCase().includes(userAccountListSearch.trim().toLocaleLowerCase());
     return matchesStatus && matchesSearch;
   });
-  const filteredMarketMinerals = myMarketMinerals.filter((item) =>
-    !userAccountListSearch.trim() || `${item.mineral} ${item.location}`.toLocaleLowerCase().includes(userAccountListSearch.trim().toLocaleLowerCase()));
-  const filteredWantedMinerals = myWantedMinerals.filter((item) =>
-    !userAccountListSearch.trim() || `${item.mineral} ${item.location} ${item.color} ${item.shape} ${item.quality}`.toLocaleLowerCase().includes(userAccountListSearch.trim().toLocaleLowerCase()));
+  const filteredMarketProduce = myMarketProduce.filter((item) =>
+    !userAccountListSearch.trim() || `${item.produce} ${item.location}`.toLocaleLowerCase().includes(userAccountListSearch.trim().toLocaleLowerCase()));
+  const filteredWantedProduce = myWantedProduce.filter((item) =>
+    !userAccountListSearch.trim() || `${item.produce} ${item.location} ${item.color} ${item.shape} ${item.quality}`.toLocaleLowerCase().includes(userAccountListSearch.trim().toLocaleLowerCase()));
   const activeUserAccountList = dialog === "submissions" ? filteredAccountSubmissions
-    : dialog === "my-market-minerals" ? filteredMarketMinerals
-      : dialog === "my-wanted-minerals" ? filteredWantedMinerals : [];
+    : dialog === "my-market-produce" ? filteredMarketProduce
+      : dialog === "my-wanted-produce" ? filteredWantedProduce : [];
   const userAccountPageCount = Math.max(1, Math.ceil(activeUserAccountList.length / userAccountPageSize));
   const activeUserAccountPage = Math.min(userAccountListPage, userAccountPageCount);
   const userAccountListStart = (activeUserAccountPage - 1) * userAccountPageSize;
   const visibleAccountSubmissions = filteredAccountSubmissions.slice(userAccountListStart, userAccountListStart + userAccountPageSize);
-  const visibleMarketMinerals = filteredMarketMinerals.slice(userAccountListStart, userAccountListStart + userAccountPageSize);
-  const visibleWantedMinerals = filteredWantedMinerals.slice(userAccountListStart, userAccountListStart + userAccountPageSize);
+  const visibleMarketProduce = filteredMarketProduce.slice(userAccountListStart, userAccountListStart + userAccountPageSize);
+  const visibleWantedProduce = filteredWantedProduce.slice(userAccountListStart, userAccountListStart + userAccountPageSize);
   useLayoutEffect(() => {
     if (dialog === "submissions" && submissionsListRef.current) {
       submissionsListRef.current.scrollTop = accountListScroll.current.submissions;
     }
   }, [dialog, mySellers, myBuyers, userAccountListPage]);
   useLayoutEffect(() => {
-    if (dialog === "my-market-minerals" && marketListRef.current) {
+    if (dialog === "my-market-produce" && marketListRef.current) {
       marketListRef.current.scrollTop = accountListScroll.current.market;
     }
-  }, [dialog, myMarketMinerals, userAccountListPage]);
+  }, [dialog, myMarketProduce, userAccountListPage]);
   useLayoutEffect(() => {
-    if (dialog === "my-wanted-minerals" && wantedListRef.current) {
+    if (dialog === "my-wanted-produce" && wantedListRef.current) {
       wantedListRef.current.scrollTop = accountListScroll.current.wanted;
     }
-  }, [dialog, myWantedMinerals, userAccountListPage]);
+  }, [dialog, myWantedProduce, userAccountListPage]);
   const pendingSellers = role === "admin" ? sellers.filter((item) => item.status === "pending") : [];
   const pendingBuyers = role === "admin" ? buyers.filter((item) => item.status === "pending") : [];
 
@@ -3447,9 +3451,9 @@ export default function Marketplace() {
     const existing = editingSubmission?.kind === "seller" ? editingSubmission.item : null;
     const listingType = form.get("listing_type") === "batch" ? "batch" : "single";
     const totalWeight = Number(form.get("weight"));
-    const smallestStoneWeight = Number(form.get("smallest_stone_weight"));
-    const largestStoneWeight = Number(form.get("largest_stone_weight"));
-    const stoneWeightUnit = form.get("stone_weight_unit");
+    const smallestPackageWeight = Number(form.get("smallest_package_weight"));
+    const largestPackageWeight = Number(form.get("largest_package_weight"));
+    const packageWeightUnit = form.get("package_weight_unit");
     const sellerPrice = Number(form.get("price"));
     const currency = form.get("currency") as Currency;
     if (!Number.isFinite(sellerPrice) || sellerPrice <= 0 || !["TZS", "USD"].includes(currency) || (currency === "USD" && (!currencySettingsLoaded || !usdEnabled))) {
@@ -3461,10 +3465,10 @@ export default function Marketplace() {
       return;
     }
     if (listingType === "batch" && (
-      !Number.isFinite(smallestStoneWeight) ||
-      !Number.isFinite(largestStoneWeight) ||
-      stoneWeightUnit !== "kg" ||
-      !isValidBatchWeightRange(totalWeight, form.get("unit") as Unit, smallestStoneWeight, largestStoneWeight, stoneWeightUnit as StoneWeightUnit)
+      !Number.isFinite(smallestPackageWeight) ||
+      !Number.isFinite(largestPackageWeight) ||
+      packageWeightUnit !== "kg" ||
+      !isValidBatchWeightRange(totalWeight, form.get("unit") as Unit, smallestPackageWeight, largestPackageWeight, packageWeightUnit as PackageWeightUnit)
     )) {
       setNotice("Check the smallest and largest package weights. The smallest must not exceed the largest, and the largest must fit within the total lot quantity.");
       return;
@@ -3479,14 +3483,14 @@ export default function Marketplace() {
     }
     let galleryImageData: string[];
     try {
-      galleryImageData = await Promise.all(galleryFiles.map(storeMineralPhoto));
+      galleryImageData = await Promise.all(galleryFiles.map(storeProducePhoto));
     } catch {
       setNotice("An additional photo could not be processed. Please choose another PNG or JPG.");
       return;
     }
     if (file instanceof File && file.size) {
       try {
-        image = await storeMineralPhoto(file);
+        image = await storeProducePhoto(file);
         imageData = image;
       } catch {
         setNotice("That image could not be processed. Please try another PNG or JPG.");
@@ -3500,12 +3504,12 @@ export default function Marketplace() {
     const feeRate = existing?.platform_fee_rate ?? listingFeePercent / 100;
     const pricing = calculateListingPrice(sellerPrice, currency, feeRate);
     const listing: Seller = {
-      id: existing?.id ?? Date.now(), mineral: String(form.get("mineral")), color: String(form.get("color") ?? "").trim(),
+      id: existing?.id ?? Date.now(), produce: String(form.get("produce")), color: String(form.get("color") ?? "").trim(),
       comment: String(form.get("comment") ?? "").trim(), weight: String(form.get("weight")), unit: form.get("unit") as Unit,
       listing_type: listingType,
-      smallest_stone_weight: listingType === "batch" ? String(smallestStoneWeight) : undefined,
-      largest_stone_weight: listingType === "batch" ? String(largestStoneWeight) : undefined,
-      stone_weight_unit: listingType === "batch" ? stoneWeightUnit as StoneWeightUnit : undefined,
+      smallest_package_weight: listingType === "batch" ? String(smallestPackageWeight) : undefined,
+      largest_package_weight: listingType === "batch" ? String(largestPackageWeight) : undefined,
+      package_weight_unit: listingType === "batch" ? packageWeightUnit as PackageWeightUnit : undefined,
       seller_price: String(pricing.sellerPrice), platform_fee_rate: pricing.platformFeeRate,
       platform_fee_amount: String(pricing.platformFeeAmount), price: String(pricing.marketPrice),
       currency, seller: String(form.get("seller")),
@@ -3519,22 +3523,22 @@ export default function Marketplace() {
     };
     if (isSupabaseConfigured && role === "user") {
       if (!userId) { setNotice("Sign in again before submitting this listing."); return; }
-      const stoneCertificate = form.get("stoneCertificate");
+      const productCertificate = form.get("productCertificate");
       const submission = new FormData();
       submission.set("kind", "seller");
       if (existing?.id) submission.set("id", String(existing.id));
       submission.set("imageData", imageData);
       submission.set("imageGalleryData", JSON.stringify(galleryImageData));
       submission.set("values", JSON.stringify({
-        mineral_name: listing.mineral, color: listing.color, comment: listing.comment,
+        produce_name: listing.produce, color: listing.color, comment: listing.comment,
         listing_type: listing.listing_type, weight: listing.weight, unit: listing.unit,
-        smallest_stone_weight: listing.smallest_stone_weight, largest_stone_weight: listing.largest_stone_weight,
-        stone_weight_unit: listing.stone_weight_unit, price: listing.seller_price,
+        smallest_package_weight: listing.smallest_package_weight, largest_package_weight: listing.largest_package_weight,
+        package_weight_unit: listing.package_weight_unit, price: listing.seller_price,
         currency: listing.currency, seller_name: listing.seller, country: listing.country, region: listing.region,
         district: listing.district, street: listing.street, email: listing.email, phone: listing.phone,
         image_gallery_paths: sellerGalleryPaths,
       }));
-      if (stoneCertificate instanceof File && stoneCertificate.size) submission.set("stoneCertificate", stoneCertificate);
+      if (productCertificate instanceof File && productCertificate.size) submission.set("productCertificate", productCertificate);
       const response = await fetchWithWebsiteSession("/api/website-submissions", {
         method: "POST",
         body: submission,
@@ -3551,16 +3555,16 @@ export default function Marketplace() {
       if (file instanceof File && file.size) {
         const path = `${userId}/${crypto.randomUUID()}.jpg`;
         const imageBlob = await (await fetch(image)).blob();
-        const { error: uploadError } = await supabase.storage.from("mineral-images").upload(path, imageBlob, { contentType: "image/jpeg" });
+        const { error: uploadError } = await supabase.storage.from("produce-images").upload(path, imageBlob, { contentType: "image/jpeg" });
         if (uploadError) { setNotice(uploadError.message); return; }
         imagePath = path;
       }
       for (const galleryImage of galleryImageData) {
         const path = `${userId}/${crypto.randomUUID()}.jpg`;
         const imageBlob = await (await fetch(galleryImage)).blob();
-        const { error: uploadError } = await supabase.storage.from("mineral-images").upload(path, imageBlob, { contentType: "image/jpeg" });
+        const { error: uploadError } = await supabase.storage.from("produce-images").upload(path, imageBlob, { contentType: "image/jpeg" });
         if (uploadError) {
-          if (uploadedGalleryPaths.length) await supabase.storage.from("mineral-images").remove(uploadedGalleryPaths);
+          if (uploadedGalleryPaths.length) await supabase.storage.from("produce-images").remove(uploadedGalleryPaths);
           setNotice(uploadError.message);
           return;
         }
@@ -3568,10 +3572,10 @@ export default function Marketplace() {
       }
       const imageGalleryPaths = [...sellerGalleryPaths, ...uploadedGalleryPaths];
       const values = {
-        user_id: userId, mineral_name: listing.mineral, color: listing.color || null, comment: listing.comment || null,
+        user_id: userId, produce_name: listing.produce, color: listing.color || null, comment: listing.comment || null,
         listing_type: listing.listing_type,
-        weight: listing.weight, unit: listing.unit, smallest_stone_weight: listing.smallest_stone_weight ?? null,
-        largest_stone_weight: listing.largest_stone_weight ?? null, stone_weight_unit: listing.stone_weight_unit ?? null,
+        weight: listing.weight, unit: listing.unit, smallest_package_weight: listing.smallest_package_weight ?? null,
+        largest_package_weight: listing.largest_package_weight ?? null, package_weight_unit: listing.package_weight_unit ?? null,
         seller_price: listing.seller_price, platform_fee_rate: listing.platform_fee_rate,
         platform_fee_amount: listing.platform_fee_amount, price: listing.price,
         currency: listing.currency, seller_name: listing.seller,
@@ -3585,15 +3589,15 @@ export default function Marketplace() {
         : await supabase.from("listings").insert(values);
       const error = result.error;
       if (error) {
-        if (uploadedGalleryPaths.length) await supabase.storage.from("mineral-images").remove(uploadedGalleryPaths);
+        if (uploadedGalleryPaths.length) await supabase.storage.from("produce-images").remove(uploadedGalleryPaths);
         setNotice(error.message);
         return;
       }
       if (existing?.image_path && existing.image_path !== imagePath) {
-        await supabase.storage.from("mineral-images").remove([existing.image_path]);
+        await supabase.storage.from("produce-images").remove([existing.image_path]);
       }
       const removedGalleryPaths = (existing?.image_gallery_paths ?? []).filter((path) => !imageGalleryPaths.includes(path));
-      if (removedGalleryPaths.length) await supabase.storage.from("mineral-images").remove(removedGalleryPaths);
+      if (removedGalleryPaths.length) await supabase.storage.from("produce-images").remove(removedGalleryPaths);
       listing.image_gallery_paths = imageGalleryPaths;
       void refreshRemoteListings().catch(() => setNotice("Submitted, but the listings could not be refreshed."));
       setNotice(existing ? "Listing updated and resubmitted for admin approval." : "Seller listing submitted for admin approval.");
@@ -3623,8 +3627,8 @@ export default function Marketplace() {
       return;
     }
     const listing: Buyer = {
-      id: existing?.id ?? Date.now(), mineral: String(form.get("mineral")), weight: String(form.get("weight")), unit: form.get("unit") as Unit,
-      color: String(form.get("color") ?? "").trim(), shape: "Uncut",
+      id: existing?.id ?? Date.now(), produce: String(form.get("produce")), weight: String(form.get("weight")), unit: form.get("unit") as Unit,
+      color: String(form.get("color") ?? "").trim(), shape: form.get("shape") as Buyer["shape"],
       quality: String(form.get("quality") ?? "").trim() || "Not specified",
       offer: String(form.get("offer")), currency, buyer: String(form.get("buyer")),
       location: String(form.get("location")), email: String(form.get("email")), phone: String(form.get("phone")),
@@ -3638,7 +3642,7 @@ export default function Marketplace() {
         body: JSON.stringify({
           kind: "buyer", id: existing?.id,
           values: {
-            mineral_name: listing.mineral, weight: listing.weight, unit: listing.unit, color: listing.color,
+            produce_name: listing.produce, weight: listing.weight, unit: listing.unit, color: listing.color,
             shape: listing.shape, quality: listing.quality, offer: listing.offer, currency: listing.currency,
             buyer_name: listing.buyer, location: listing.location, email: listing.email, phone: listing.phone,
           },
@@ -3653,7 +3657,7 @@ export default function Marketplace() {
       if (!userId) { setNotice("Sign in again before submitting this request."); return; }
       const supabase = getSupabaseBrowserClient();
       const values = {
-        user_id: userId, mineral_name: listing.mineral, weight: listing.weight, unit: listing.unit,
+        user_id: userId, produce_name: listing.produce, weight: listing.weight, unit: listing.unit,
         color: listing.color, shape: listing.shape, quality: listing.quality, offer: listing.offer,
         currency: listing.currency, buyer_name: listing.buyer, location: listing.location,
         email: listing.email, phone: listing.phone, status: "pending",
@@ -3693,21 +3697,21 @@ export default function Marketplace() {
   };
   const showSellerGallery = (seller: Seller) => {
     const images = [seller.image, ...(seller.image_gallery ?? [])].filter(Boolean);
-    if (images.length > 1) setGalleryViewer({ images, mineral: seller.mineral, index: 0 });
+    if (images.length > 1) setGalleryViewer({ images, produce: seller.produce, index: 0 });
   };
   const galleryViewerOverlay = galleryViewer && typeof document !== "undefined"
     ? createPortal(
       <div className="gallery-viewer-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setGalleryViewer(null); }}>
-        <section className="gallery-viewer" role="dialog" aria-modal="true" aria-label={`${galleryViewer.mineral} photo gallery`}>
+        <section className="gallery-viewer" role="dialog" aria-modal="true" aria-label={`${galleryViewer.produce} photo gallery`}>
           <button className="gallery-viewer-close" type="button" aria-label="Close photo gallery" onClick={() => setGalleryViewer(null)}><X size={22} /></button>
-          <div className="gallery-viewer-title" data-no-translate>{galleryViewer.mineral}</div>
+          <div className="gallery-viewer-title" data-no-translate>{galleryViewer.produce}</div>
           <div className="gallery-viewer-stage" onTouchStart={(event) => { galleryTouchStartX.current = event.touches[0]?.clientX ?? null; }} onTouchEnd={(event) => {
             const startX = galleryTouchStartX.current;
             const endX = event.changedTouches[0]?.clientX;
             galleryTouchStartX.current = null;
             if (startX === null || endX === undefined || Math.abs(endX - startX) < 40) return;
             setGalleryViewer((current) => current && ({ ...current, index: (current.index + (endX < startX ? 1 : current.images.length - 1)) % current.images.length }));
-          }}>{galleryViewer.images[galleryViewer.index] && <Image src={galleryViewer.images[galleryViewer.index]} fill sizes="(max-width: 700px) 94vw, 1100px" unoptimized alt={`${galleryViewer.mineral}, photo ${galleryViewer.index + 1} of ${galleryViewer.images.length}`} />}</div>
+          }}>{galleryViewer.images[galleryViewer.index] && <Image src={galleryViewer.images[galleryViewer.index]} fill sizes="(max-width: 700px) 94vw, 1100px" unoptimized alt={`${galleryViewer.produce}, photo ${galleryViewer.index + 1} of ${galleryViewer.images.length}`} />}</div>
           <div className="gallery-viewer-controls">
             <button type="button" aria-label="Previous photo" onClick={() => setGalleryViewer((current) => current && ({ ...current, index: (current.index + current.images.length - 1) % current.images.length }))}><ArrowLeft size={20} /></button>
             <span>{galleryViewer.index + 1} of {galleryViewer.images.length}</span>
@@ -3982,19 +3986,19 @@ export default function Marketplace() {
           <section className="admin-queue" aria-labelledby="admin-sellers-heading">
             <div className="admin-queue-heading"><div><span>SELLERS</span><h2 id="admin-sellers-heading">Produce listings</h2></div><strong>{pendingSellers.length}</strong></div>
             {pendingSellers.length ? <div className="admin-queue-list">{pendingSellers.map((item) => <details className="admin-review-item admin-submission-disclosure" key={`admin-seller-${item.id}`}>
-              <summary className="admin-review-title admin-submission-toggle"><div><span>SELLER LISTING</span><h3>{item.mineral}</h3><small>{item.seller} · {item.weight} {item.unit} · {item.location}</small></div><strong>{money(item.price, item.currency)}</strong><ChevronDown className="admin-submission-chevron" size={17} /></summary>
+              <summary className="admin-review-title admin-submission-toggle"><div><span>SELLER LISTING</span><h3>{item.produce}</h3><small>{item.seller} · {item.weight} {item.unit} · {item.location}</small></div><strong>{money(item.price, item.currency)}</strong><ChevronDown className="admin-submission-chevron" size={17} /></summary>
               <div className={`admin-submission-details${item.image ? "" : " admin-submission-no-photo"}`}>
                 <div className="admin-review-copy">
                   <p>{item.listing_type === "batch" ? "Batch total: " : ""}{item.weight} {item.unit} · {item.seller}</p>
                   {item.platform_fee_rate ? <p>{sellerPriceDetails(item)} ({(item.platform_fee_rate * 100).toLocaleString(undefined, { maximumFractionDigits: 2 })}% fee)</p> : null}
-                  {item.listing_type === "batch" && <p>Package weights: {item.smallest_stone_weight}–{item.largest_stone_weight} kg</p>}
+                  {item.listing_type === "batch" && <p>Package weights: {item.smallest_package_weight}–{item.largest_package_weight} kg</p>}
                   {role === "admin" && <p>{item.location} · {item.phone} · {item.email}</p>}
                   {!item.image && <p className="admin-image-missing">No product photo attached.</p>}
-                  {item.stone_certificate_url && <p><a className="certificate-file-link" href={item.stone_certificate_url} target="_blank" rel="noreferrer">Review produce quality certificate</a></p>}
+                  {item.product_certificate_url && <p><a className="certificate-file-link" href={item.product_certificate_url} target="_blank" rel="noreferrer">Review produce quality certificate</a></p>}
                 </div>
-                {item.image && <div className="admin-review-photo-group"><div className="admin-mineral-image"><Image src={item.image} alt={`${item.mineral} produce submitted by ${item.seller}`} fill sizes="(max-width: 720px) 100vw, 420px" unoptimized /></div>{item.image_gallery?.some(Boolean) && <button className="admin-review-gallery-button" type="button" onClick={() => showSellerGallery(item)}>View all photos</button>}</div>}
+                {item.image && <div className="admin-review-photo-group"><div className="admin-produce-image"><Image src={item.image} alt={`${item.produce} produce submitted by ${item.seller}`} fill sizes="(max-width: 720px) 100vw, 420px" unoptimized /></div>{item.image_gallery?.some(Boolean) && <button className="admin-review-gallery-button" type="button" onClick={() => showSellerGallery(item)}>View all photos</button>}</div>}
                 <StaffTaskClaim type="listing_review" taskId={String(item.id)} enabled={role === "staff"} onNotice={setNotice}>{({ canAct }) => <>
-                  <textarea className="review-message" aria-label={`Rejection message for ${item.mineral}`} placeholder="Message to seller (required to reject)" value={rejectionMessages[`seller-${item.id}`] ?? ""} disabled={!canAct} onChange={(event) => updateReviewMessage(`seller-${item.id}`, event.target.value)} />
+                  <textarea className="review-message" aria-label={`Rejection message for ${item.produce}`} placeholder="Message to seller (required to reject)" value={rejectionMessages[`seller-${item.id}`] ?? ""} disabled={!canAct} onChange={(event) => updateReviewMessage(`seller-${item.id}`, event.target.value)} />
                   <div className="submission-actions"><button className="button button-dark" type="button" disabled={!canAct || busyActions.has(`review-seller-${item.id}-approve`) || busyActions.has(`review-seller-${item.id}-reject`)} onClick={() => void withProgress(`review-seller-${item.id}-approve`, () => reviewSubmission("seller", item.id, true))}>{busyActions.has(`review-seller-${item.id}-approve`) ? "Approving…" : "Approve"}</button><button className="button button-outline" type="button" disabled={!canAct || busyActions.has(`review-seller-${item.id}-approve`) || busyActions.has(`review-seller-${item.id}-reject`)} onClick={() => void withProgress(`review-seller-${item.id}-reject`, () => reviewSubmission("seller", item.id, false))}>{busyActions.has(`review-seller-${item.id}-reject`) ? "Rejecting…" : "Reject"}</button></div>
                 </>}</StaffTaskClaim>
               </div>
@@ -4003,11 +4007,11 @@ export default function Marketplace() {
           <section className="admin-queue" aria-labelledby="admin-buyers-heading">
             <div className="admin-queue-heading"><div><span>BUYERS</span><h2 id="admin-buyers-heading">Buying requests</h2></div><strong>{pendingBuyers.length}</strong></div>
             {pendingBuyers.length ? <div className="admin-queue-list">{pendingBuyers.map((item) => <details className="admin-review-item admin-submission-disclosure" key={`admin-buyer-${item.id}`}>
-              <summary className="admin-review-title admin-submission-toggle"><div><span>BUYER REQUEST</span><h3>{item.mineral}</h3><small>{item.buyer} · {item.weight} {item.unit} · {item.location}</small></div><strong>{money(item.offer, item.currency)}</strong><ChevronDown className="admin-submission-chevron" size={17} /></summary>
+              <summary className="admin-review-title admin-submission-toggle"><div><span>BUYER REQUEST</span><h3>{item.produce}</h3><small>{item.buyer} · {item.weight} {item.unit} · {item.location}</small></div><strong>{money(item.offer, item.currency)}</strong><ChevronDown className="admin-submission-chevron" size={17} /></summary>
               <div className="admin-submission-details admin-buyer-submission-details">
                 <p>{item.weight} {item.unit}{item.color ? ` · Variety: ${item.color}` : ""}{item.quality && item.quality !== "Not specified" ? ` · Grade: ${item.quality}` : ""}</p>{role === "admin" && <p>{item.location} · {item.buyer} · {item.phone} · {item.email}</p>}
                 <StaffTaskClaim type="buyer_request_review" taskId={String(item.id)} enabled={role === "staff"} onNotice={setNotice}>{({ canAct }) => <>
-                  <textarea className="review-message" aria-label={`Rejection message for ${item.mineral}`} placeholder="Message to buyer (required to reject)" value={rejectionMessages[`buyer-${item.id}`] ?? ""} disabled={!canAct} onChange={(event) => updateReviewMessage(`buyer-${item.id}`, event.target.value)} />
+                  <textarea className="review-message" aria-label={`Rejection message for ${item.produce}`} placeholder="Message to buyer (required to reject)" value={rejectionMessages[`buyer-${item.id}`] ?? ""} disabled={!canAct} onChange={(event) => updateReviewMessage(`buyer-${item.id}`, event.target.value)} />
                   <div className="submission-actions"><button className="button button-dark" type="button" disabled={!canAct || busyActions.has(`review-buyer-${item.id}-approve`) || busyActions.has(`review-buyer-${item.id}-reject`)} onClick={() => void withProgress(`review-buyer-${item.id}-approve`, () => reviewSubmission("buyer", item.id, true))}>{busyActions.has(`review-buyer-${item.id}-approve`) ? "Approving…" : "Approve"}</button><button className="button button-outline" type="button" disabled={!canAct || busyActions.has(`review-buyer-${item.id}-approve`) || busyActions.has(`review-buyer-${item.id}-reject`)} onClick={() => void withProgress(`review-buyer-${item.id}-reject`, () => reviewSubmission("buyer", item.id, false))}>{busyActions.has(`review-buyer-${item.id}-reject`) ? "Rejecting…" : "Reject"}</button></div>
                 </>}</StaffTaskClaim>
               </div>
@@ -4100,13 +4104,13 @@ export default function Marketplace() {
                   {visibleSalesLedgerTransactions.map((transaction) => <details className="admin-sales-transaction" key={transaction.itemId}>
                     <summary className="admin-sales-transaction-summary">
                       <strong>{transaction.controlNumber}</strong>
-                      <span>{transaction.mineralName}</span>
+                      <span>{transaction.produceName}</span>
                       <span>{new Date(transaction.verifiedAt).toLocaleString("en-GB", { timeZone: adminSalesLedger.timeZone })}</span>
                       <span className="admin-ledger-status is-approved">{transaction.status.replaceAll("_", " ")}</span>
                       <strong>{formatLedgerMoney(transaction.grossSales, transaction.currency)}</strong>
                     </summary>
                     <div className="admin-sales-transaction-details">
-                      <span>Order item · {transaction.mineralName}</span>
+                      <span>Order item · {transaction.produceName}</span>
                       <span>Seller amount <strong>{formatLedgerMoney(transaction.sellerAmount, transaction.currency)}</strong></span>
                       <span>Mazaomarket fee <strong>{formatLedgerMoney(transaction.marketplaceFee, transaction.currency)} ({(transaction.feeRate * 100).toFixed(0)}%)</strong></span>
                       <span>Gross sale <strong>{formatLedgerMoney(transaction.grossSales, transaction.currency)}</strong></span>
@@ -4170,7 +4174,7 @@ export default function Marketplace() {
           </div>
           <form className="admin-homepage-headline-form" onSubmit={(event) => void saveHomepageHeadline(event)}>
             <label className="field-label">Regular phrase<input className="text-input" value={homepageHeadlineForm.mainPhrase} maxLength={120} placeholder="Find your next" onChange={(event) => setHomepageHeadlineForm((current) => ({ ...current, mainPhrase: event.target.value }))} /></label>
-            <label className="field-label">Highlighted phrase<input className="text-input" value={homepageHeadlineForm.accentPhrase} maxLength={120} placeholder="good stone." onChange={(event) => setHomepageHeadlineForm((current) => ({ ...current, accentPhrase: event.target.value }))} /></label>
+            <label className="field-label">Highlighted phrase<input className="text-input" value={homepageHeadlineForm.accentPhrase} maxLength={120} placeholder="good grains." onChange={(event) => setHomepageHeadlineForm((current) => ({ ...current, accentPhrase: event.target.value }))} /></label>
             <button className="button button-dark" type="submit" disabled={!canAct || busyActions.has("homepage-headline-save") || (!homepageHeadlineForm.mainPhrase.trim() && !homepageHeadlineForm.accentPhrase.trim())}>{busyActions.has("homepage-headline-save") ? "Saving…" : "Save phrase"}</button>
           </form>
           {homepageHeadlines.length ? <div className="admin-homepage-headline-list">{homepageHeadlines.map((headline) => <article className="admin-homepage-headline-row" key={headline.id}><div><span>{headline.main_phrase}</span>{headline.main_phrase && headline.accent_phrase ? " " : ""}<em>{headline.accent_phrase}</em></div><button className="button button-danger" type="button" disabled={!canAct || busyActions.has(`homepage-headline-delete-${headline.id}`)} onClick={() => void deleteHomepageHeadline(headline)}>{busyActions.has(`homepage-headline-delete-${headline.id}`) ? "Deleting…" : "Delete"}</button></article>)}</div> : <p className="admin-empty">No homepage phrases have been saved.</p>}
@@ -4345,7 +4349,7 @@ export default function Marketplace() {
     <header className="site-header">
       <div className="header-left"><div className="menu-wrap">
         <button className="icon-button menu-trigger" type="button" aria-label={menuOpen ? "Close menu" : "Open menu"} aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>{menuOpen ? <X size={21} /> : <Menu size={22} />}</button>
-        {menuOpen && <><button className="menu-dismiss" aria-label="Close menu" onClick={() => setMenuOpen(false)} /><div className="menu-popover"><span className="menu-kicker">YOUR ACCOUNT</span>{user ? <><button type="button" onClick={() => openDialog("submissions")}>My submissions {accountSubmissionEntries.length > 0 && <span className="account-menu-count" aria-label={`${accountSubmissionEntries.length} pending or rejected submissions`}><strong>{accountSubmissionEntries.length}</strong></span>}<ArrowUpRight size={15} /></button><button type="button" onClick={() => { setDialog("support"); setMenuOpen(false); }}>Help / Contact admin <ArrowUpRight size={15} /></button>{role === "user" && <>        <button type="button" onClick={() => { setDialog("commerce"); setMenuOpen(false); }}>Orders and Cart <span className="account-menu-counts"><small><strong>{privateOffersCount}</strong> offers</small><small><strong>{buyerOpenOrdersCount}</strong> buying active</small><small><strong>{sellerOpenOrdersCount}</strong> selling active</small><small><strong>{cartListingAccountId === userId ? cartListingIds.size : 0}</strong> cart</small></span></button><button type="button" onClick={() => { setDialog("bank-information"); setMenuOpen(false); }}>Bank Information <ArrowUpRight size={15} /></button><button type="button" onClick={() => { setDialog("subscription"); setMenuOpen(false); void loadUserSubscriptions(); }}>Subscription <ArrowUpRight size={15} /></button>        <button type="button" disabled={busyActions.has("load-my-market-minerals")} onClick={() => void openAccountMarket("my-market-minerals")}>{busyActions.has("load-my-market-minerals") ? "Loading produce…" : <>Selling <span className="account-menu-count"><strong>{sellingCount}</strong><small>listed</small></span></>}</button><button type="button" disabled={busyActions.has("load-my-wanted-minerals")} onClick={() => void openAccountMarket("my-wanted-minerals")}>{busyActions.has("load-my-wanted-minerals") ? "Loading requests…" : <>Buying <span className="account-menu-count"><strong>{buyingCount}</strong><small>requests</small></span></>}</button><button type="button" onClick={() => void openAccountLicences()}>My licence <ArrowUpRight size={15} /></button></>}<button type="button" onClick={() => openDialog("signout")}>Sign out <ArrowUpRight size={15} /></button></> : <><button type="button" disabled={accountCreationDisabled} onClick={openAccountCreation}>{accountCreationDisabled ? "Account creation suspended" : <>Create account <ArrowUpRight size={15} /></>}</button><button type="button" onClick={() => openDialog("signin")}>Sign in <ArrowUpRight size={15} /></button></>}{siteContentLoaded && swahiliEnabled && <div className="menu-language"><span>Language</span><button className={`language-switch${language === "sw" ? " is-swahili" : ""}`} type="button" role="switch" aria-checked={language === "sw"} aria-label={`Language: ${language === "sw" ? "Swahili" : "English"}. Switch to ${language === "sw" ? "English" : "Swahili"}`} onClick={() => chooseLanguage(language === "sw" ? "en" : "sw")}><span>English</span><span>Swahili</span><span className="language-switch-thumb" aria-hidden="true" /></button></div>}<div className="menu-foot"><ShieldCheck size={15} /> One account. Buy or sell.</div></div></>}
+        {menuOpen && <><button className="menu-dismiss" aria-label="Close menu" onClick={() => setMenuOpen(false)} /><div className="menu-popover"><span className="menu-kicker">YOUR ACCOUNT</span>{user ? <><button type="button" onClick={() => openDialog("submissions")}>My submissions {accountSubmissionEntries.length > 0 && <span className="account-menu-count" aria-label={`${accountSubmissionEntries.length} pending or rejected submissions`}><strong>{accountSubmissionEntries.length}</strong></span>}<ArrowUpRight size={15} /></button><button type="button" onClick={() => { setDialog("support"); setMenuOpen(false); }}>Help / Contact admin <ArrowUpRight size={15} /></button>{role === "user" && <>        <button type="button" onClick={() => { setDialog("commerce"); setMenuOpen(false); }}>Orders and Cart <span className="account-menu-counts"><small><strong>{privateOffersCount}</strong> offers</small><small><strong>{buyerOpenOrdersCount}</strong> buying active</small><small><strong>{sellerOpenOrdersCount}</strong> selling active</small><small><strong>{cartListingAccountId === userId ? cartListingIds.size : 0}</strong> cart</small></span></button><button type="button" onClick={() => { setDialog("bank-information"); setMenuOpen(false); }}>Bank Information <ArrowUpRight size={15} /></button><button type="button" onClick={() => { setDialog("subscription"); setMenuOpen(false); void loadUserSubscriptions(); }}>Subscription <ArrowUpRight size={15} /></button>        <button type="button" disabled={busyActions.has("load-my-market-produce")} onClick={() => void openAccountMarket("my-market-produce")}>{busyActions.has("load-my-market-produce") ? "Loading produce…" : <>Selling <span className="account-menu-count"><strong>{sellingCount}</strong><small>listed</small></span></>}</button><button type="button" disabled={busyActions.has("load-my-wanted-produce")} onClick={() => void openAccountMarket("my-wanted-produce")}>{busyActions.has("load-my-wanted-produce") ? "Loading requests…" : <>Buying <span className="account-menu-count"><strong>{buyingCount}</strong><small>requests</small></span></>}</button><button type="button" onClick={() => void openAccountLicences()}>My licence <ArrowUpRight size={15} /></button></>}<button type="button" onClick={() => openDialog("signout")}>Sign out <ArrowUpRight size={15} /></button></> : <><button type="button" disabled={accountCreationDisabled} onClick={openAccountCreation}>{accountCreationDisabled ? "Account creation suspended" : <>Create account <ArrowUpRight size={15} /></>}</button><button type="button" onClick={() => openDialog("signin")}>Sign in <ArrowUpRight size={15} /></button></>}{siteContentLoaded && swahiliEnabled && <div className="menu-language"><span>Language</span><button className={`language-switch${language === "sw" ? " is-swahili" : ""}`} type="button" role="switch" aria-checked={language === "sw"} aria-label={`Language: ${language === "sw" ? "Swahili" : "English"}. Switch to ${language === "sw" ? "English" : "Swahili"}`} onClick={() => chooseLanguage(language === "sw" ? "en" : "sw")}><span>English</span><span>Swahili</span><span className="language-switch-thumb" aria-hidden="true" /></button></div>}<div className="menu-foot"><ShieldCheck size={15} /> One account. Buy or sell.</div></div></>}
       </div><a className="wordmark" href="#top" aria-label="Mazaomarket home"><Wheat size={30} aria-hidden="true" /><span>mazao<span className="wordmark-market">market</span></span></a></div>
       <div className="header-search"><Search size={17} /><input aria-label="Search products and locations" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search products and places" /><kbd>/</kbd></div>
       {user && <div className="header-actions"><div className="user-chip" title={displayName}><span className="user-avatar">{displayName.slice(0, 2).toUpperCase()}</span><span className="user-chip-identity" data-no-translate>{displayName}</span></div></div>}
@@ -4395,7 +4399,7 @@ export default function Marketplace() {
           const isInCart = role === "user" && cartListingAccountId === userId && cartListingIds.has(listing.id);
           const hasImage = Boolean(listing.image) && !failedSellerImageIds.has(listing.id);
           return <article className="seller-card" key={listing.id}>
-            <div className="seller-photo" style={{ backgroundColor: listing.accent }} role="group" aria-label={`${listing.mineral} photos`}>
+            <div className="seller-photo" style={{ backgroundColor: listing.accent }} role="group" aria-label={`${listing.produce} photos`}>
               {!hasImage && <Wheat size={38} strokeWidth={1.2} />}
               {hasImage && <Image className="seller-photo-image" src={listing.image} alt="" fill sizes="(max-width: 650px) 78vw, 320px" unoptimized onError={() => setFailedSellerImageIds((current) => new Set(current).add(listing.id))} />}
               {listing.verified_seller && <span className="photo-tag"><span /> VERIFIED SELLER</span>}
@@ -4403,12 +4407,12 @@ export default function Marketplace() {
               {Boolean(listing.image_gallery?.some(Boolean)) && <button className="seller-gallery-trigger" type="button" onClick={() => showSellerGallery(listing)}>View more images</button>}
             </div>
             <div className="seller-card-info">
-              <div className="seller-name-row"><div className="seller-name-color"><h3 data-no-translate>{listing.mineral}</h3>{listing.color && <span className="seller-color-tag" title={`Variety: ${listing.color}`} data-no-translate>{listing.color}</span>}</div><span className="weight-tag" data-no-translate>{listing.listing_type === "batch" ? "Bulk lot · " : ""}{listing.weight} {listing.unit}</span></div>
+              <div className="seller-name-row"><div className="seller-name-color"><h3 data-no-translate>{listing.produce}</h3>{listing.color && <span className="seller-color-tag" title={`Variety: ${listing.color}`} data-no-translate>{listing.color}</span>}</div><span className="weight-tag" data-no-translate>{listing.listing_type === "batch" ? "Bulk lot · " : ""}{listing.weight} {listing.unit}</span></div>
               <div className="seller-price-row"><div className="seller-price">{money(listing.price, listing.currency)}</div>{listing.comment && <span className="seller-comment" title={`Grade: ${listing.comment}`} data-no-translate>{listing.comment}</span>}</div>
-              <div className="seller-meta"><span data-no-translate>{listing.location}</span>{listing.stone_certificate_path && <a className="seller-certificate-link" href={`/api/listing-certificate?id=${listing.id}`} target="_blank" rel="noreferrer" onClick={(event) => openStoneCertificate(event, listing.id)}>See certificate</a>}</div>
+              <div className="seller-meta"><span data-no-translate>{listing.location}</span>{listing.product_certificate_path && <a className="seller-certificate-link" href={`/api/listing-certificate?id=${listing.id}`} target="_blank" rel="noreferrer" onClick={(event) => openProductCertificate(event, listing.id)}>See certificate</a>}</div>
               {isOwnListing
                 ? <span className="button button-dark add-to-cart-button own-post-label">Listed by you</span>
-                : <button className="button button-dark add-to-cart-button" type="button" disabled={isCheckoutUnavailable || isReserved || isInCart || !listing.website_account_seller || busyActions.has(`cart-add-${listing.id}`)} onClick={() => void addMineralToCart(listing)}>{busyActions.has(`cart-add-${listing.id}`) ? "Adding…" : isReserved || isCheckoutUnavailable ? "Temporarily unavailable" : isInCart ? "In your cart" : listing.website_account_seller ? "Add to cart" : "Checkout unavailable"}</button>}
+                : <button className="button button-dark add-to-cart-button" type="button" disabled={isCheckoutUnavailable || isReserved || isInCart || !listing.website_account_seller || busyActions.has(`cart-add-${listing.id}`)} onClick={() => void addProduceToCart(listing)}>{busyActions.has(`cart-add-${listing.id}`) ? "Adding…" : isReserved || isCheckoutUnavailable ? "Temporarily unavailable" : isInCart ? "In your cart" : listing.website_account_seller ? "Add to cart" : "Checkout unavailable"}</button>}
             </div>
           </article>;
         })}{Array.from({ length: sellerEmptySlotCount }, (_, index) => <article className="seller-card seller-empty-card" key={`empty-seller-slot-${index}`} aria-label="Empty product listing space"><div className="seller-photo seller-empty-photo"><Plus size={18} aria-hidden="true" /></div><div className="seller-card-info seller-empty-info" /></article>)}</div>}
@@ -4420,7 +4424,7 @@ export default function Marketplace() {
           const isOwnRequest = role === "user" && (request.is_own || request.user_id === userId);
           return <article className="buyer-card" key={request.id}>
             <div className="buyer-card-top"><span className="wanted-tag"><ArrowDownRight size={14} /> NEEDED</span><span className="buyer-location" data-no-translate>{request.location}</span></div>
-            <h3><span data-no-translate>{request.mineral}</span></h3>
+            <h3><span data-no-translate>{request.produce}</span></h3>
             <div className="buyer-specs"><div><span>QUANTITY</span><strong data-no-translate>{request.weight} {request.unit}</strong></div>{request.color && <div><span>VARIETY</span><strong data-no-translate>{request.color}</strong></div>}{request.quality && request.quality !== "Not specified" && <div><span>GRADE</span><strong data-no-translate>{request.quality}</strong></div>}</div>
             <div className="buyer-card-bottom">
               <div><span>OFFER</span><strong data-no-translate>{money(request.offer, request.currency)}</strong></div>
@@ -4452,7 +4456,7 @@ export default function Marketplace() {
         <h2 id="dialog-title">{editingSeller ? "Edit your listing." : "Submit a listing."}</h2>
         <p className="dialog-copy">An admin must approve the listing before it appears on the market.</p>
         <form className="form-stack form-scroll" onSubmit={addSeller}>
-          <Field label="Product name" name="mineral" placeholder="e.g. Maize" defaultValue={editingSeller?.mineral ?? ""} required />
+          <Field label="Product name" name="produce" placeholder="e.g. Maize" defaultValue={editingSeller?.produce ?? ""} required />
           <div className="field-row">
             <label className="field-label">Variety (optional)<input className="text-input" name="color" maxLength={60} placeholder="e.g. White maize" defaultValue={editingSeller?.color ?? ""} /></label>
             <label className="field-label">Grade (optional)<input className="text-input" name="comment" maxLength={100} placeholder="e.g. Grade 1" defaultValue={editingSeller?.comment ?? ""} /></label>
@@ -4460,14 +4464,14 @@ export default function Marketplace() {
           <SelectField label="Listing type" name="listing_type" defaultValue={editingSeller?.listing_type ?? "single"} options={[["single", "Single lot"], ["batch", "Bulk lot"]]} onChange={(value) => setSellerListingType(value as ListingType)} />
           <div className="field-row field-row-weight">
             <Field label={sellerListingType === "batch" ? "Total quantity in lot" : "Quantity"} name="weight" type="number" min="0.01" step="any" defaultValue={editingSeller?.weight ?? ""} required />
-            <SelectField label="Unit" name="unit" defaultValue={editingSeller?.unit ?? ""} options={[["kg", "Kilograms"], ["tons", "Tons"]]} />
+              <SelectField label="Unit" name="unit" defaultValue={editingSeller?.unit ?? ""} options={[["kg", "Kilograms"], ["tons", "Tons"], ["bags", "Bags"]]} />
           </div>
           {sellerListingType === "batch" && <>
             <div className="field-row field-row-weight">
-              <Field label="Smallest package weight (kg)" name="smallest_stone_weight" type="number" min="0.01" step="any" defaultValue={editingSeller?.smallest_stone_weight ?? ""} required />
-              <Field label="Largest package weight (kg)" name="largest_stone_weight" type="number" min="0.01" step="any" defaultValue={editingSeller?.largest_stone_weight ?? ""} required />
+              <Field label="Smallest package weight (kg)" name="smallest_package_weight" type="number" min="0.01" step="any" defaultValue={editingSeller?.smallest_package_weight ?? ""} required />
+              <Field label="Largest package weight (kg)" name="largest_package_weight" type="number" min="0.01" step="any" defaultValue={editingSeller?.largest_package_weight ?? ""} required />
             </div>
-            <input type="hidden" name="stone_weight_unit" value="kg" />
+            <input type="hidden" name="package_weight_unit" value="kg" />
           </>}
           <div className="field-row field-row-weight">
             <Field label={`Your price (before ${sellerFeePercent.toLocaleString(undefined, { maximumFractionDigits: 2 })}% fee)`} name="price" type="number" min="0.01" step="any" defaultValue={editingSeller?.seller_price ?? editingSeller?.price ?? ""} required />
@@ -4485,7 +4489,7 @@ export default function Marketplace() {
             {sellerGalleryUrls.length > 0 && <div className="seller-gallery-thumbnails">{sellerGalleryUrls.map((url, index) => <figure className="seller-gallery-thumbnail" key={`${sellerGalleryPaths[index] ?? url}-${index}`}><Image src={url} fill sizes="90px" unoptimized alt={`Additional product photo ${index + 1}`} /><button type="button" aria-label={`Remove saved additional photo ${index + 1}`} onClick={() => removeSellerGalleryImage(index)}><X size={14} /></button></figure>)}</div>}
             {sellerGalleryPreviewUrls.length > 0 && <div className="seller-gallery-thumbnails">{sellerGalleryPreviewUrls.map((url, index) => <figure className="seller-gallery-thumbnail" key={`${url}-${index}`}><Image src={url} fill sizes="90px" unoptimized alt={`New additional product photo ${index + 1}`} /></figure>)}<button className="seller-gallery-clear" type="button" disabled={sellerGallerySaving} onClick={() => { const input = document.querySelector<HTMLInputElement>('.dialog-panel input[name="galleryImages"]'); if (input) input.value = ""; setSellerGalleryPreviewUrls([]); const form = input?.form; if (form) window.requestAnimationFrame(() => void persistWebsiteDraft("seller", form, false)); }}>Remove selected photos</button></div>}
           </div>
-          <StoneCertificateField />
+          <ProductCertificateField />
           <Field label="Seller name" name="seller" defaultValue={editingSeller?.seller ?? ""} required />
           <div className="field-row">
             <Field label="Country" name="country" defaultValue={editingSeller?.country ?? ""} required />
@@ -4508,16 +4512,16 @@ export default function Marketplace() {
         <h2 id="dialog-title">{editingBuyer ? "Edit your request." : "Submit a request."}</h2>
         <p className="dialog-copy">An admin must approve the request before it appears on the market.</p>
         <form className="form-stack form-scroll" onSubmit={addBuyer}>
-          <Field label="Product name" name="mineral" placeholder="e.g. Beans" defaultValue={editingBuyer?.mineral ?? ""} required />
+          <Field label="Product name" name="produce" placeholder="e.g. Beans" defaultValue={editingBuyer?.produce ?? ""} required />
           <div className="field-row field-row-weight">
             <Field label="Desired quantity" name="weight" placeholder="e.g. 25–50" defaultValue={editingBuyer?.weight ?? ""} required />
-            <SelectField label="Unit" name="unit" defaultValue={editingBuyer?.unit ?? ""} options={[["kg", "Kilograms"], ["tons", "Tons"]]} />
+            <SelectField label="Unit" name="unit" defaultValue={editingBuyer?.unit ?? ""} options={[["kg", "Kilograms"], ["tons", "Tons"], ["bags", "Bags"]]} />
           </div>
           <div className="field-row">
             <Field label="Variety (optional)" name="color" placeholder="e.g. Red kidney beans" defaultValue={editingBuyer?.color ?? ""} />
             <Field label="Grade (optional)" name="quality" placeholder="e.g. Grade 1" defaultValue={editingBuyer?.quality === "Not specified" ? "" : editingBuyer?.quality ?? ""} />
           </div>
-          <input type="hidden" name="shape" value="Uncut" />
+          <SelectField label="Processing" name="shape" defaultValue={editingBuyer?.shape ?? "Unprocessed"} options={[["Unprocessed", "Unprocessed"], ["Processed", "Processed"]]} />
           <div className="field-row field-row-weight">
             <Field label="Offer price" name="offer" type="number" min="0.01" step="any" defaultValue={editingBuyer?.offer ?? ""} required />
             <SelectField label="Currency" name="currency" defaultValue={currencyOptions.length > 1 ? editingBuyer?.currency ?? "" : editingBuyer?.currency === "TZS" ? "TZS" : ""} options={currencyOptions} />
@@ -4604,19 +4608,19 @@ export default function Marketplace() {
       {dialog === "support" && role === "user" && <SupportInbox onNotice={setNotice} />}
       {dialog === "commerce" && <CommercePanel onNotice={setNotice} onCounters={updateAccountMenuCounts} />}
       {dialog === "bank-information" && role === "user" && <BankInformationPanel onNotice={setNotice} />}
-      {dialog === "private-offer" && privateOfferRequest && <><div className="dialog-kicker">PRIVATE OFFER · REQUEST #{privateOfferRequest.id}</div><h2 id="dialog-title">Offer produce privately.</h2><p className="dialog-copy">Send a produce listing and price to this buyer. Your contact details stay private. The current marketplace fee is saved with this offer and included in the buyer total.</p><div className="private-offer-request-summary"><strong>{privateOfferRequest.mineral}</strong><span>{privateOfferRequest.weight} {privateOfferRequest.unit} · {produceDetails(privateOfferRequest.color, privateOfferRequest.quality)}</span><span>Buyer’s request offer: {money(privateOfferRequest.offer, privateOfferRequest.currency)}</span></div>{listingFeeSettingsLoaded ? <PrivateOfferForm requestId={privateOfferRequest.id} threadId={null} feeRate={listingFeePercent / 100} usdEnabled={usdEnabled && currencySettingsLoaded} defaultCurrency={usdEnabled && currencySettingsLoaded ? privateOfferRequest.currency : "TZS"} submitting={busyActions.has("private-offer-submit")} onSubmit={(details) => void sendPrivateOffer(details)} /> : <p className="admin-empty">Loading current marketplace pricing…</p>}</>}
+      {dialog === "private-offer" && privateOfferRequest && <><div className="dialog-kicker">PRIVATE OFFER · REQUEST #{privateOfferRequest.id}</div><h2 id="dialog-title">Offer produce privately.</h2><p className="dialog-copy">Send a produce listing and price to this buyer. Your contact details stay private. The current marketplace fee is saved with this offer and included in the buyer total.</p><div className="private-offer-request-summary"><strong>{privateOfferRequest.produce}</strong><span>{privateOfferRequest.weight} {privateOfferRequest.unit} · {produceDetails(privateOfferRequest.color, privateOfferRequest.quality)}</span><span>Buyer’s request offer: {money(privateOfferRequest.offer, privateOfferRequest.currency)}</span></div>{listingFeeSettingsLoaded ? <PrivateOfferForm requestId={privateOfferRequest.id} threadId={null} feeRate={listingFeePercent / 100} usdEnabled={usdEnabled && currencySettingsLoaded} defaultCurrency={usdEnabled && currencySettingsLoaded ? privateOfferRequest.currency : "TZS"} submitting={busyActions.has("private-offer-submit")} onSubmit={(details) => void sendPrivateOffer(details)} /> : <p className="admin-empty">Loading current marketplace pricing…</p>}</>}
       {dialog === "submissions" && <><div className="dialog-kicker">YOUR ACCOUNT</div><h2 id="dialog-title">Your submissions</h2><p className="dialog-copy">Pending items are waiting for admin review. Rejected items can be edited or deleted.</p>
         <div className="user-account-list-tools"><label className="user-account-search"><Search size={15} aria-hidden="true" /><input type="search" aria-label="Search submissions by product" placeholder="Search submissions" value={userAccountListSearch} onChange={(event) => { setUserAccountListSearch(event.target.value); setUserAccountListPage(1); accountListScroll.current.submissions = 0; if (submissionsListRef.current) submissionsListRef.current.scrollTop = 0; }} /></label>
           <div className="user-account-filter-buttons" aria-label="Filter submissions">{(["all", "pending", "rejected"] as const).map((filter) => <button type="button" className={userAccountListFilter === filter ? "is-selected" : ""} aria-pressed={userAccountListFilter === filter} key={filter} onClick={() => { setUserAccountListFilter(filter); setUserAccountListPage(1); accountListScroll.current.submissions = 0; if (submissionsListRef.current) submissionsListRef.current.scrollTop = 0; }}>{filter === "all" ? "All" : filter === "pending" ? "Pending" : "Rejected"}</button>)}</div>
         </div>
         <div className="submission-list account-scroll-list user-account-records" ref={submissionsListRef} onScroll={(event) => { accountListScroll.current.submissions = event.currentTarget.scrollTop; }}>
           {visibleAccountSubmissions.map(({ kind, item }) => <details className="user-account-record" key={`${kind}-${item.id}`}>
-            <summary><span><strong data-no-translate>{item.mineral}</strong><small>{kind === "seller" ? "Seller listing" : "Buyer request"}</small></span><span className={`submission-status status-${item.status}`}>{item.status}</span><ChevronDown size={16} aria-hidden="true" /></summary>
+            <summary><span><strong data-no-translate>{item.produce}</strong><small>{kind === "seller" ? "Seller listing" : "Buyer request"}</small></span><span className={`submission-status status-${item.status}`}>{item.status}</span><ChevronDown size={16} aria-hidden="true" /></summary>
             <div className="user-account-record-details">
               {kind === "seller" ? <>
                 <p data-no-translate>{item.listing_type === "batch" ? "Batch total: " : ""}{item.weight} {item.unit} · Market price: {money(item.price, item.currency)}</p>
                 {item.platform_fee_rate ? <p data-no-translate>{sellerPriceDetails(item)} ({(item.platform_fee_rate * 100).toLocaleString(undefined, { maximumFractionDigits: 2 })}% fee)</p> : null}
-                {item.listing_type === "batch" && <p data-no-translate>Package weights: {item.smallest_stone_weight}–{item.largest_stone_weight} kg</p>}
+                {item.listing_type === "batch" && <p data-no-translate>Package weights: {item.smallest_package_weight}–{item.largest_package_weight} kg</p>}
               </> : <p data-no-translate>{item.weight} {item.unit} · {money(item.offer, item.currency)}</p>}
               {item.review_message && <p className="submission-message"><span>Admin message: </span><span data-no-translate>{item.review_message}</span></p>}
               <div className="submission-actions">
@@ -4630,16 +4634,16 @@ export default function Marketplace() {
         </div>
         {filteredAccountSubmissions.length > 0 && <div className="user-account-pagination"><span>Showing {userAccountListStart + 1}–{Math.min(userAccountListStart + userAccountPageSize, filteredAccountSubmissions.length)} of {filteredAccountSubmissions.length} submissions</span><div><button className="button button-outline" type="button" disabled={activeUserAccountPage <= 1} onClick={() => { accountListScroll.current.submissions = 0; setUserAccountListPage((page) => Math.max(1, page - 1)); }}>Previous</button><span>Page {activeUserAccountPage} of {userAccountPageCount}</span><button className="button button-outline" type="button" disabled={activeUserAccountPage >= userAccountPageCount} onClick={() => { accountListScroll.current.submissions = 0; setUserAccountListPage((page) => Math.min(userAccountPageCount, page + 1)); }}>Next</button></div></div>}
       </>}
-      {dialog === "my-market-minerals" && <><div className="dialog-kicker">YOUR SELLING MARKET</div><h2 id="dialog-title">My Produce Listings on market</h2><p className="dialog-copy">These are your approved produce listings currently visible on the selling market.</p>
+      {dialog === "my-market-produce" && <><div className="dialog-kicker">YOUR SELLING MARKET</div><h2 id="dialog-title">My Produce Listings on market</h2><p className="dialog-copy">These are your approved produce listings currently visible on the selling market.</p>
         <label className="user-account-search"><Search size={15} aria-hidden="true" /><input type="search" aria-label="Search your market listings" placeholder="Search products or location" value={userAccountListSearch} onChange={(event) => { setUserAccountListSearch(event.target.value); setUserAccountListPage(1); accountListScroll.current.market = 0; if (marketListRef.current) marketListRef.current.scrollTop = 0; }} /></label>
         <div className="submission-list account-scroll-list user-account-records" ref={marketListRef} onScroll={(event) => { accountListScroll.current.market = event.currentTarget.scrollTop; }}>
-          {visibleMarketMinerals.map((item) => <details className="user-account-record" key={`market-mineral-${item.id}`}>
-            <summary><span><strong data-no-translate>{item.mineral}</strong><small>{item.listing_type === "batch" ? "Batch · " : ""}{item.weight} {item.unit} · {money(item.price, item.currency)}</small></span><span className="submission-status status-approved">On market</span><ChevronDown size={16} aria-hidden="true" /></summary>
+          {visibleMarketProduce.map((item) => <details className="user-account-record" key={`market-produce-${item.id}`}>
+            <summary><span><strong data-no-translate>{item.produce}</strong><small>{item.listing_type === "batch" ? "Batch · " : ""}{item.weight} {item.unit} · {money(item.price, item.currency)}</small></span><span className="submission-status status-approved">On market</span><ChevronDown size={16} aria-hidden="true" /></summary>
             <div className="user-account-record-details account-market-item">
-              {item.image && <div className="account-market-image"><Image src={item.image} alt={`${item.mineral} listing`} fill sizes="88px" unoptimized /></div>}
+              {item.image && <div className="account-market-image"><Image src={item.image} alt={`${item.produce} listing`} fill sizes="88px" unoptimized /></div>}
               <div className="account-market-details">
                 {item.platform_fee_rate ? <p data-no-translate>{sellerPriceDetails(item)} ({(item.platform_fee_rate * 100).toLocaleString(undefined, { maximumFractionDigits: 2 })}% fee)</p> : null}
-                {item.listing_type === "batch" && <p data-no-translate>Package weights: {item.smallest_stone_weight}–{item.largest_stone_weight} kg</p>}
+                {item.listing_type === "batch" && <p data-no-translate>Package weights: {item.smallest_package_weight}–{item.largest_package_weight} kg</p>}
                 <p data-no-translate>{item.location}</p>
                 {!item.can_manage && item.manage_block_reason && <p>{item.manage_block_reason}</p>}
                 <div className="submission-actions">
@@ -4649,16 +4653,16 @@ export default function Marketplace() {
               </div>
             </div>
           </details>)}
-          {!myMarketMinerals.length && <div className="empty-search">You have no approved produce currently on the selling market.</div>}
-          {myMarketMinerals.length > 0 && !visibleMarketMinerals.length && <div className="empty-search">No listings match your search.</div>}
+          {!myMarketProduce.length && <div className="empty-search">You have no approved produce currently on the selling market.</div>}
+          {myMarketProduce.length > 0 && !visibleMarketProduce.length && <div className="empty-search">No listings match your search.</div>}
         </div>
-        {filteredMarketMinerals.length > 0 && <div className="user-account-pagination"><span>Showing {userAccountListStart + 1}–{Math.min(userAccountListStart + userAccountPageSize, filteredMarketMinerals.length)} of {filteredMarketMinerals.length} listings</span><div><button className="button button-outline" type="button" disabled={activeUserAccountPage <= 1} onClick={() => { accountListScroll.current.market = 0; setUserAccountListPage((page) => Math.max(1, page - 1)); }}>Previous</button><span>Page {activeUserAccountPage} of {userAccountPageCount}</span><button className="button button-outline" type="button" disabled={activeUserAccountPage >= userAccountPageCount} onClick={() => { accountListScroll.current.market = 0; setUserAccountListPage((page) => Math.min(userAccountPageCount, page + 1)); }}>Next</button></div></div>}
+        {filteredMarketProduce.length > 0 && <div className="user-account-pagination"><span>Showing {userAccountListStart + 1}–{Math.min(userAccountListStart + userAccountPageSize, filteredMarketProduce.length)} of {filteredMarketProduce.length} listings</span><div><button className="button button-outline" type="button" disabled={activeUserAccountPage <= 1} onClick={() => { accountListScroll.current.market = 0; setUserAccountListPage((page) => Math.max(1, page - 1)); }}>Previous</button><span>Page {activeUserAccountPage} of {userAccountPageCount}</span><button className="button button-outline" type="button" disabled={activeUserAccountPage >= userAccountPageCount} onClick={() => { accountListScroll.current.market = 0; setUserAccountListPage((page) => Math.min(userAccountPageCount, page + 1)); }}>Next</button></div></div>}
       </>}
-      {dialog === "my-wanted-minerals" && <><div className="dialog-kicker">YOUR BUYER REQUESTS</div><h2 id="dialog-title">My Buying Requests on market</h2>      <p className="dialog-copy">Sellers with matching produce can submit offers.</p>
+      {dialog === "my-wanted-produce" && <><div className="dialog-kicker">YOUR BUYER REQUESTS</div><h2 id="dialog-title">My Buying Requests on market</h2>      <p className="dialog-copy">Sellers with matching produce can submit offers.</p>
         <label className="user-account-search"><Search size={15} aria-hidden="true" /><input type="search" aria-label="Search your approved buyer requests" placeholder="Search products or location" value={userAccountListSearch} onChange={(event) => { setUserAccountListSearch(event.target.value); setUserAccountListPage(1); accountListScroll.current.wanted = 0; if (wantedListRef.current) wantedListRef.current.scrollTop = 0; }} /></label>
         <div className="submission-list account-scroll-list user-account-records" ref={wantedListRef} onScroll={(event) => { accountListScroll.current.wanted = event.currentTarget.scrollTop; }}>
-          {visibleWantedMinerals.map((item) => <details className="user-account-record" key={`wanted-mineral-${item.id}`}>
-            <summary><span><strong data-no-translate>{item.mineral}</strong><small>{item.weight} {item.unit} · {money(item.offer, item.currency)}</small></span><span className={`submission-status ${item.marketplace_status === "temporarily_unavailable" ? "status-pending" : "status-approved"}`}>{item.marketplace_status === "temporarily_unavailable" ? "Temporarily unavailable" : "Looking to buy"}</span><ChevronDown size={16} aria-hidden="true" /></summary>
+          {visibleWantedProduce.map((item) => <details className="user-account-record" key={`wanted-produce-${item.id}`}>
+            <summary><span><strong data-no-translate>{item.produce}</strong><small>{item.weight} {item.unit} · {money(item.offer, item.currency)}</small></span><span className={`submission-status ${item.marketplace_status === "temporarily_unavailable" ? "status-pending" : "status-approved"}`}>{item.marketplace_status === "temporarily_unavailable" ? "Temporarily unavailable" : "Looking to buy"}</span><ChevronDown size={16} aria-hidden="true" /></summary>
             <div className="user-account-record-details"><p data-no-translate>{item.color && `Variety: ${item.color}`}{item.color && item.quality && item.quality !== "Not specified" ? " · " : ""}{item.quality && item.quality !== "Not specified" ? `Grade: ${item.quality}` : ""}</p><p data-no-translate>{item.location}</p>
               {!item.can_manage && item.manage_block_reason && <p>{item.manage_block_reason}</p>}
               <div className="submission-actions">
@@ -4667,10 +4671,10 @@ export default function Marketplace() {
               </div>
             </div>
           </details>)}
-          {!myWantedMinerals.length && <div className="empty-search">You have no approved buying requests.</div>}
-          {myWantedMinerals.length > 0 && !visibleWantedMinerals.length && <div className="empty-search">No requests match your search.</div>}
+          {!myWantedProduce.length && <div className="empty-search">You have no approved buying requests.</div>}
+          {myWantedProduce.length > 0 && !visibleWantedProduce.length && <div className="empty-search">No requests match your search.</div>}
         </div>
-        {filteredWantedMinerals.length > 0 && <div className="user-account-pagination"><span>Showing {userAccountListStart + 1}–{Math.min(userAccountListStart + userAccountPageSize, filteredWantedMinerals.length)} of {filteredWantedMinerals.length} requests</span><div><button className="button button-outline" type="button" disabled={activeUserAccountPage <= 1} onClick={() => { accountListScroll.current.wanted = 0; setUserAccountListPage((page) => Math.max(1, page - 1)); }}>Previous</button><span>Page {activeUserAccountPage} of {userAccountPageCount}</span><button className="button button-outline" type="button" disabled={activeUserAccountPage >= userAccountPageCount} onClick={() => { accountListScroll.current.wanted = 0; setUserAccountListPage((page) => Math.min(userAccountPageCount, page + 1)); }}>Next</button></div></div>}
+        {filteredWantedProduce.length > 0 && <div className="user-account-pagination"><span>Showing {userAccountListStart + 1}–{Math.min(userAccountListStart + userAccountPageSize, filteredWantedProduce.length)} of {filteredWantedProduce.length} requests</span><div><button className="button button-outline" type="button" disabled={activeUserAccountPage <= 1} onClick={() => { accountListScroll.current.wanted = 0; setUserAccountListPage((page) => Math.max(1, page - 1)); }}>Previous</button><span>Page {activeUserAccountPage} of {userAccountPageCount}</span><button className="button button-outline" type="button" disabled={activeUserAccountPage >= userAccountPageCount} onClick={() => { accountListScroll.current.wanted = 0; setUserAccountListPage((page) => Math.min(userAccountPageCount, page + 1)); }}>Next</button></div></div>}
       </>}
       {dialog === "my-licenses" && role === "user" && <><div className="dialog-kicker">PRODUCE TRADER VERIFICATION</div><h2 id="dialog-title">Your licences</h2><p className="dialog-copy">An approved produce trader or broker licence is required to list produce.</p><div className="certificate-options certificate-options-account">{(["dealer", "broker"] as const).map((kind) => {
         const certificate = certificates[kind];
@@ -4696,8 +4700,8 @@ export default function Marketplace() {
         </details>;
       })}</div></>}
       {dialog === "review" && role === "admin" && <><div className="dialog-kicker">ADMIN REVIEW</div><h2 id="dialog-title">Review queue</h2><p className="dialog-copy">Approved items appear on the market. Rejected items return to their owner with your message.</p><div className="submission-list">
-        {pendingSellers.map((item) => <StaffTaskClaim type="listing_review" taskId={String(item.id)} enabled={false} onNotice={setNotice} key={`review-seller-${item.id}`}>{({ canAct }) => <article className="submission-item review-item"><div className="submission-title"><h3>{item.mineral}</h3><span className="submission-status status-pending">Seller listing</span></div><p>{item.listing_type === "batch" ? "Batch total: " : ""}{item.weight} {item.unit} · {money(item.price, item.currency)} · {item.seller}</p>        {item.listing_type === "batch" && <p>Package weights: {item.smallest_stone_weight}–{item.largest_stone_weight} {item.stone_weight_unit}</p>}<p>{item.location} · {item.phone} · {item.email}</p>{item.image_gallery?.some(Boolean) && <button className="admin-review-gallery-button" type="button" onClick={() => showSellerGallery(item)}>View all photos</button>}<textarea className="review-message" aria-label={`Rejection message for ${item.mineral}`} placeholder="Message to seller (required to reject)" value={rejectionMessages[`seller-${item.id}`] ?? ""} disabled={!canAct} onChange={(event) => updateReviewMessage(`seller-${item.id}`, event.target.value)} /><div className="submission-actions"><button className="button button-dark" type="button" disabled={!canAct} onClick={() => void reviewSubmission("seller", item.id, true)}>Approve</button><button className="button button-outline" type="button" disabled={!canAct} onClick={() => void reviewSubmission("seller", item.id, false)}>Reject</button></div></article>}</StaffTaskClaim>)}
-        {pendingBuyers.map((item) => <StaffTaskClaim type="buyer_request_review" taskId={String(item.id)} enabled={false} onNotice={setNotice} key={`review-buyer-${item.id}`}>{({ canAct }) => <article className="submission-item review-item"><div className="submission-title"><h3>{item.mineral}</h3><span className="submission-status status-pending">Buyer request</span></div><p>{item.weight} {item.unit} · {produceDetails(item.color, item.quality)}</p><p>{money(item.offer, item.currency)} · {item.buyer} · {item.phone} · {item.email}</p><textarea className="review-message" aria-label={`Rejection message for ${item.mineral}`} placeholder="Message to buyer (required to reject)" value={rejectionMessages[`buyer-${item.id}`] ?? ""} disabled={!canAct} onChange={(event) => updateReviewMessage(`buyer-${item.id}`, event.target.value)} /><div className="submission-actions"><button className="button button-dark" type="button" disabled={!canAct} onClick={() => void reviewSubmission("buyer", item.id, true)}>Approve</button><button className="button button-outline" type="button" disabled={!canAct} onClick={() => void reviewSubmission("buyer", item.id, false)}>Reject</button></div></article>}</StaffTaskClaim>)}
+        {pendingSellers.map((item) => <StaffTaskClaim type="listing_review" taskId={String(item.id)} enabled={false} onNotice={setNotice} key={`review-seller-${item.id}`}>{({ canAct }) => <article className="submission-item review-item"><div className="submission-title"><h3>{item.produce}</h3><span className="submission-status status-pending">Seller listing</span></div><p>{item.listing_type === "batch" ? "Batch total: " : ""}{item.weight} {item.unit} · {money(item.price, item.currency)} · {item.seller}</p>        {item.listing_type === "batch" && <p>Package weights: {item.smallest_package_weight}–{item.largest_package_weight} {item.package_weight_unit}</p>}<p>{item.location} · {item.phone} · {item.email}</p>{item.image_gallery?.some(Boolean) && <button className="admin-review-gallery-button" type="button" onClick={() => showSellerGallery(item)}>View all photos</button>}<textarea className="review-message" aria-label={`Rejection message for ${item.produce}`} placeholder="Message to seller (required to reject)" value={rejectionMessages[`seller-${item.id}`] ?? ""} disabled={!canAct} onChange={(event) => updateReviewMessage(`seller-${item.id}`, event.target.value)} /><div className="submission-actions"><button className="button button-dark" type="button" disabled={!canAct} onClick={() => void reviewSubmission("seller", item.id, true)}>Approve</button><button className="button button-outline" type="button" disabled={!canAct} onClick={() => void reviewSubmission("seller", item.id, false)}>Reject</button></div></article>}</StaffTaskClaim>)}
+        {pendingBuyers.map((item) => <StaffTaskClaim type="buyer_request_review" taskId={String(item.id)} enabled={false} onNotice={setNotice} key={`review-buyer-${item.id}`}>{({ canAct }) => <article className="submission-item review-item"><div className="submission-title"><h3>{item.produce}</h3><span className="submission-status status-pending">Buyer request</span></div><p>{item.weight} {item.unit} · {produceDetails(item.color, item.quality)}</p><p>{money(item.offer, item.currency)} · {item.buyer} · {item.phone} · {item.email}</p><textarea className="review-message" aria-label={`Rejection message for ${item.produce}`} placeholder="Message to buyer (required to reject)" value={rejectionMessages[`buyer-${item.id}`] ?? ""} disabled={!canAct} onChange={(event) => updateReviewMessage(`buyer-${item.id}`, event.target.value)} /><div className="submission-actions"><button className="button button-dark" type="button" disabled={!canAct} onClick={() => void reviewSubmission("buyer", item.id, true)}>Approve</button><button className="button button-outline" type="button" disabled={!canAct} onClick={() => void reviewSubmission("buyer", item.id, false)}>Reject</button></div></article>}</StaffTaskClaim>)}
         {!pendingSellers.length && !pendingBuyers.length && <div className="empty-search">The review queue is clear.</div>}</div></>}
     </section></div>}
     {galleryViewerOverlay}
@@ -4714,9 +4718,9 @@ function Field(props: { label: string; name: string; type?: string; required?: b
   return <label className="field-label">{label}<span className="password-input-wrap"><input className="text-input" {...inputProps} type={passwordVisible ? "text" : "password"} /><button className="password-visibility" type="button" aria-label={passwordVisible ? "Hide password" : "Show password"} aria-pressed={passwordVisible} onClick={() => setPasswordVisible((visible) => !visible)}>{passwordVisible ? <EyeOff size={16} /> : <Eye size={16} />}</button></span></label>;
 }
 
-function StoneCertificateField() {
+function ProductCertificateField() {
   const [fileName, setFileName] = useState("");
-  return <label className="field-label">Produce quality certificate (optional)<input className="file-input" name="stoneCertificate" type="file" accept="application/pdf,image/jpeg,.pdf,.jpg,.jpeg" onChange={(event) => setFileName(event.currentTarget.files?.[0]?.name ?? "")} /><span className="file-drop"><Plus size={17} /><span>{fileName || "Choose PDF or JPEG"}</span><small>Optional · max 10 MB</small></span></label>;
+  return <label className="field-label">Produce quality certificate (optional)<input className="file-input" name="productCertificate" type="file" accept="application/pdf,image/jpeg,.pdf,.jpg,.jpeg" onChange={(event) => setFileName(event.currentTarget.files?.[0]?.name ?? "")} /><span className="file-drop"><Plus size={17} /><span>{fileName || "Choose PDF or JPEG"}</span><small>Optional · max 10 MB</small></span></label>;
 }
 function SelectField({ label, name, options, defaultValue = "", onChange }: { label: string; name: string; options: [string, string][]; defaultValue?: string; onChange?: (value: string) => void }) {
   return <label className="field-label">{label}<span className="select-wrap"><select className="text-input" name={name} defaultValue={defaultValue} required onChange={(event) => onChange?.(event.currentTarget.value)}><option value="" disabled>Select {label.toLowerCase()}</option>{options.map(([value, text]) => <option value={value} key={value}>{text}</option>)}</select><ChevronDown size={15} /></span></label>;

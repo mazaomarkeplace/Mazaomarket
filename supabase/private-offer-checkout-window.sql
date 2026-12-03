@@ -23,7 +23,7 @@ begin
         and item.private_inventory_key = new.inventory_key
         and item.status in ('awaiting_seller', 'awaiting_payment', 'payment_submitted', 'paid', 'shipped', 'delivered', 'disputed', 'payout_due', 'payout_paid', 'refund_due')
     ) then
-      raise exception 'This mineral is already reserved by another order.' using errcode = '22023';
+      raise exception 'This produce is already reserved by another order.' using errcode = '22023';
     end if;
 
     if exists (
@@ -34,7 +34,7 @@ begin
         and other_offer.status = 'awaiting_buyer_checkout'
         and other_offer.checkout_deadline > now()
     ) then
-      raise exception 'This mineral is temporarily reserved while another buyer completes checkout.' using errcode = '22023';
+      raise exception 'This produce is temporarily reserved while another buyer completes checkout.' using errcode = '22023';
     end if;
     new.checkout_deadline := now() + interval '30 minutes';
   elsif tg_op = 'UPDATE' and old.status = 'awaiting_buyer_checkout' and new.status <> 'awaiting_buyer_checkout' then

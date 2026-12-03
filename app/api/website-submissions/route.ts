@@ -15,9 +15,10 @@ function positiveNumber(values: Record<string, unknown>, key: string) {
   return Number.isFinite(value) && value > 0 ? value : null;
 }
 
-function weightInGrams(weight: number, unit: string) {
-  const gramsPerUnit: Record<string, number> = { kg: 1_000, tons: 1_000_000 };
-  return weight * gramsPerUnit[unit];
+function weightInKilograms(weight: number, unit: string) {
+  if (unit === "kg") return weight;
+  if (unit === "tons") return weight * 1_000;
+  return null;
 }
 
 function validEmail(value: string | null) {
@@ -32,9 +33,9 @@ async function readOwnedRows(admin: ReturnType<typeof createSupabaseAdminClient>
   if (error) throw error;
   return Promise.all((data ?? []).map(async (row) => {
     const [signedImage, signedGallery] = await Promise.all([
-      row.image_path ? admin.storage.from("mineral-images").createSignedUrl(row.image_path, 3600) : Promise.resolve({ data: null, error: null }),
+      row.image_path ? admin.storage.from("produce-images").createSignedUrl(row.image_path, 3600) : Promise.resolve({ data: null, error: null }),
       Array.isArray(row.image_gallery_paths)
-        ? Promise.all(row.image_gallery_paths.map((path: string) => admin.storage.from("mineral-images").createSignedUrl(path, 3600)))
+        ? Promise.all(row.image_gallery_paths.map((path: string) => admin.storage.from("produce-images").createSignedUrl(path, 3600)))
         : Promise.resolve([]),
     ]);
     if (signedImage.error) throw signedImage.error;
@@ -51,7 +52,7 @@ async function readOwnedRows(admin: ReturnType<typeof createSupabaseAdminClient>
 async function readOwnedMarketRows(admin: ReturnType<typeof createSupabaseAdminClient>, table: "listings" | "buy_requests", accountId: string) {
   if (table === "listings") {
     const { data, error } = await admin.from("listings")
-      .select("id, mineral_name, color, comment, listing_type, weight, unit, smallest_stone_weight, largest_stone_weight, stone_weight_unit, seller_price, platform_fee_rate, platform_fee_amount, price, currency, country, region, district, image_path, image_gallery_paths, marketplace_state")
+      .select("id, produce_name, color, comment, listing_type, weight, unit, smallest_package_weight, largest_package_weight, package_weight_unit, seller_price, platform_fee_rate, platform_fee_amount, price, currency, country, region, district, image_path, image_gallery_paths, marketplace_state")
       .eq("website_user_id", accountId)
       .eq("status", "approved")
       .eq("is_active", true)
@@ -80,9 +81,9 @@ async function readOwnedMarketRows(admin: ReturnType<typeof createSupabaseAdminC
             ? "This product is linked to an order."
             : null;
       const [signedImage, signedGallery] = await Promise.all([
-        row.image_path ? admin.storage.from("mineral-images").createSignedUrl(row.image_path, 3600) : Promise.resolve({ data: null, error: null }),
+        row.image_path ? admin.storage.from("produce-images").createSignedUrl(row.image_path, 3600) : Promise.resolve({ data: null, error: null }),
         Array.isArray(row.image_gallery_paths)
-          ? Promise.all(row.image_gallery_paths.map((path: string) => admin.storage.from("mineral-images").createSignedUrl(path, 3600)))
+          ? Promise.all(row.image_gallery_paths.map((path: string) => admin.storage.from("produce-images").createSignedUrl(path, 3600)))
           : Promise.resolve([]),
       ]);
       if (signedImage.error) throw signedImage.error;
@@ -98,7 +99,7 @@ async function readOwnedMarketRows(admin: ReturnType<typeof createSupabaseAdminC
     }));
   }
   const { data, error } = await admin.from("buy_requests")
-    .select("id, mineral_name, weight, unit, color, shape, quality, offer, currency, location, is_active")
+    .select("id, produce_name, weight, unit, color, shape, quality, offer, currency, location, is_active")
     .eq("website_user_id", accountId)
     .eq("status", "approved")
     .order("created_at", { ascending: false });
@@ -164,7 +165,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   let body: Record<string, unknown>;
-  let stoneCertificate: File | null = null;
+  let productCertificate: File | null = null;
   try {
     if (request.headers.get("content-type")?.includes("multipart/form-data")) {
       const form = await request.formData();
@@ -175,8 +176,8 @@ export async function POST(request: Request) {
         imageData: form.get("imageData"),
         values: typeof rawValues === "string" ? JSON.parse(rawValues) : null,
       };
-      const uploadedFile = form.get("stoneCertificate");
-      if (uploadedFile instanceof File && uploadedFile.size) stoneCertificate = uploadedFile;
+      const uploadedFile = form.get("productCertificate");
+      if (uploadedFile instanceof File && uploadedFile.size) productCertificate = uploadedFile;
     } else {
       const parsed: unknown = await request.json();
       if (typeof parsed !== "object" || parsed === null) throw new Error("Invalid request");
@@ -191,7 +192,7 @@ export async function POST(request: Request) {
   const accountId = await getWebsiteAccountId(request);
   if (!accountId) return NextResponse.json({ error: "Sign in again before submitting." }, { status: 401 });
   if (!kind || !values) return NextResponse.json({ error: "Invalid submission details." }, { status: 400 });
-  if (kind !== "seller" && stoneCertificate) return NextResponse.json({ error: "Produce quality certificates can only be attached to seller listings." }, { status: 400 });
+  if (kind !== "seller" && productCertificate) return NextResponse.json({ error: "Produce quality certificates can only be attached to seller listings." }, { status: 400 });
 
   const table = kind === "seller" ? "listings" : "buy_requests";
   const admin = createSupabaseAdminClient();
@@ -221,17 +222,17 @@ export async function POST(request: Request) {
     .eq("kind", kind)
     .maybeSingle();
   if (draftError) return NextResponse.json({ error: "Could not load your saved draft." }, { status: 503 });
-  let existing: { id: number; image_path: string | null; image_gallery_paths: string[]; stone_certificate_path: string | null; platform_fee_rate: number | null } | null = null;
+  let existing: { id: number; image_path: string | null; image_gallery_paths: string[]; product_certificate_path: string | null; platform_fee_rate: number | null } | null = null;
 
   if (editing) {
     if (kind === "seller") {
-      const { data, error } = await admin.from("listings").select("id, image_path, image_gallery_paths, stone_certificate_path, platform_fee_rate, status")
+      const { data, error } = await admin.from("listings").select("id, image_path, image_gallery_paths, product_certificate_path, platform_fee_rate, status")
         .eq("id", id).eq("website_user_id", accountId).maybeSingle();
       if (error) return NextResponse.json({ error: "Could not load that submission." }, { status: 503 });
       if (!data || !["pending", "rejected"].includes(data.status)) {
         return NextResponse.json({ error: "That submission can no longer be edited." }, { status: 404 });
       }
-      existing = { id: data.id, image_path: data.image_path, image_gallery_paths: Array.isArray(data.image_gallery_paths) ? data.image_gallery_paths : [], stone_certificate_path: data.stone_certificate_path, platform_fee_rate: Number(data.platform_fee_rate) };
+      existing = { id: data.id, image_path: data.image_path, image_gallery_paths: Array.isArray(data.image_gallery_paths) ? data.image_gallery_paths : [], product_certificate_path: data.product_certificate_path, platform_fee_rate: Number(data.platform_fee_rate) };
     } else {
       const { data, error } = await admin.from("buy_requests").select("id, status")
         .eq("id", id).eq("website_user_id", accountId).maybeSingle();
@@ -239,7 +240,7 @@ export async function POST(request: Request) {
       if (!data || !["pending", "rejected"].includes(data.status)) {
         return NextResponse.json({ error: "That submission can no longer be edited." }, { status: 404 });
       }
-      existing = { id: data.id, image_path: null, image_gallery_paths: [], stone_certificate_path: null, platform_fee_rate: null };
+      existing = { id: data.id, image_path: null, image_gallery_paths: [], product_certificate_path: null, platform_fee_rate: null };
     }
   }
 
@@ -255,11 +256,11 @@ export async function POST(request: Request) {
   let imagePath = existing?.image_path ?? null;
   let uploadedPath: string | null = null;
   const uploadedGalleryPaths: string[] = [];
-  let stoneCertificatePath = existing?.stone_certificate_path ?? null;
-  let uploadedStoneCertificatePath: string | null = null;
+  let productCertificatePath = existing?.product_certificate_path ?? null;
+  let uploadedProductCertificatePath: string | null = null;
 
   if (kind === "seller") {
-    const mineralName = text(values, "mineral_name", 120);
+    const produceName = text(values, "produce_name", 120);
     const color = text(values, "color", 60);
     const comment = text(values, "comment", 100);
     if ((typeof values.color === "string" && values.color.length > 60) ||
@@ -269,9 +270,9 @@ export async function POST(request: Request) {
     const listingType = text(values, "listing_type", 10) ?? "single";
     const weight = positiveNumber(values, "weight");
     const unit = text(values, "unit", 10);
-    const smallestStoneWeight = listingType === "batch" ? positiveNumber(values, "smallest_stone_weight") : null;
-    const largestStoneWeight = listingType === "batch" ? positiveNumber(values, "largest_stone_weight") : null;
-    const stoneWeightUnit = listingType === "batch" ? text(values, "stone_weight_unit", 10) : null;
+    const smallestPackageWeight = listingType === "batch" ? positiveNumber(values, "smallest_package_weight") : null;
+    const largestPackageWeight = listingType === "batch" ? positiveNumber(values, "largest_package_weight") : null;
+    const packageWeightUnit = listingType === "batch" ? text(values, "package_weight_unit", 10) : null;
     const sellerPrice = positiveNumber(values, "price");
     const currency = text(values, "currency", 3);
     const sellerName = text(values, "seller_name", 120);
@@ -281,9 +282,10 @@ export async function POST(request: Request) {
     const street = text(values, "street", 200);
     const email = text(values, "email", 254);
     const phone = text(values, "phone", 40);
-    if (!mineralName || !["single", "batch"].includes(listingType) || !weight || !["kg", "tons"].includes(unit ?? "") || !sellerPrice || !["TZS", "USD"].includes(currency ?? "") || !sellerName || !country || !region || !district || !street || !validEmail(email) || !phone) {
+    if (!produceName || !["single", "batch"].includes(listingType) || !weight || !["kg", "tons", "bags"].includes(unit ?? "") || !sellerPrice || !["TZS", "USD"].includes(currency ?? "") || !sellerName || !country || !region || !district || !street || !validEmail(email) || !phone) {
       return NextResponse.json({ error: "Check the seller listing details and try again." }, { status: 400 });
     }
+    const totalWeightInKilograms = weightInKilograms(weight, unit ?? "");
     let feeRate = existing?.platform_fee_rate;
     if (feeRate == null) {
       const { data: settings, error } = await admin.from("marketplace_settings")
@@ -297,11 +299,11 @@ export async function POST(request: Request) {
     }
     const pricing = calculateListingPrice(sellerPrice, currency as ListingCurrency, feeRate);
     if (listingType === "batch" && (
-      !smallestStoneWeight ||
-      !largestStoneWeight ||
-      stoneWeightUnit !== "kg" ||
-      smallestStoneWeight > largestStoneWeight ||
-      weightInGrams(largestStoneWeight, stoneWeightUnit ?? "") > weightInGrams(weight, unit ?? "")
+      !smallestPackageWeight ||
+      !largestPackageWeight ||
+      packageWeightUnit !== "kg" ||
+      smallestPackageWeight > largestPackageWeight ||
+      (totalWeightInKilograms !== null && largestPackageWeight > totalWeightInKilograms)
     )) {
       return NextResponse.json({ error: "Check the package weights. The smallest must not exceed the largest, and the largest must fit within the total lot quantity." }, { status: 400 });
     }
@@ -328,79 +330,79 @@ export async function POST(request: Request) {
       !galleryImageData.every((image) => typeof image === "string")) {
       return NextResponse.json({ error: "A listing can have no more than two additional photos." }, { status: 400 });
     }
-    if (stoneCertificate) {
-      if (stoneCertificate.size > 10 * 1024 * 1024) return NextResponse.json({ error: "Choose a PDF or JPEG produce quality certificate no larger than 10 MB." }, { status: 400 });
-      const certificateBytes = new Uint8Array(await stoneCertificate.arrayBuffer());
+    if (productCertificate) {
+      if (productCertificate.size > 10 * 1024 * 1024) return NextResponse.json({ error: "Choose a PDF or JPEG produce quality certificate no larger than 10 MB." }, { status: 400 });
+      const certificateBytes = new Uint8Array(await productCertificate.arrayBuffer());
       const isPdf = certificateBytes.length >= 5 && new TextDecoder().decode(certificateBytes.slice(0, 5)) === "%PDF-";
       const isJpeg = certificateBytes.length >= 3 && certificateBytes[0] === 0xff && certificateBytes[1] === 0xd8 && certificateBytes[2] === 0xff;
       if (!isPdf && !isJpeg) return NextResponse.json({ error: "Choose a valid PDF or JPEG produce quality certificate." }, { status: 400 });
       const extension = isPdf ? "pdf" : "jpg";
       const contentType = isPdf ? "application/pdf" : "image/jpeg";
-      uploadedStoneCertificatePath = `${accountId}/${randomUUID()}.${extension}`;
-      const { error } = await admin.storage.from("stone-certificates").upload(uploadedStoneCertificatePath, Buffer.from(certificateBytes), { contentType });
+      uploadedProductCertificatePath = `${accountId}/${randomUUID()}.${extension}`;
+      const { error } = await admin.storage.from("product-certificates").upload(uploadedProductCertificatePath, Buffer.from(certificateBytes), { contentType });
       if (error) return NextResponse.json({ error: "The produce quality certificate could not be uploaded." }, { status: 503 });
-      stoneCertificatePath = uploadedStoneCertificatePath;
+      productCertificatePath = uploadedProductCertificatePath;
     }
     const imageData = typeof body.imageData === "string" ? body.imageData : "";
     if (imageData) {
       const match = /^data:image\/jpeg;base64,([A-Za-z\d+/=]+)$/.exec(imageData);
       if (!match || match[1].length > 7_000_000) {
-        if (uploadedStoneCertificatePath) await admin.storage.from("stone-certificates").remove([uploadedStoneCertificatePath]);
+        if (uploadedProductCertificatePath) await admin.storage.from("product-certificates").remove([uploadedProductCertificatePath]);
         return NextResponse.json({ error: "Choose a PNG or JPG photo under 5 MB." }, { status: 400 });
       }
       const image = Buffer.from(match[1], "base64");
       if (image.length > 5 * 1024 * 1024) {
-        if (uploadedStoneCertificatePath) await admin.storage.from("stone-certificates").remove([uploadedStoneCertificatePath]);
+        if (uploadedProductCertificatePath) await admin.storage.from("product-certificates").remove([uploadedProductCertificatePath]);
         return NextResponse.json({ error: "Choose a PNG or JPG photo under 5 MB." }, { status: 400 });
       }
       uploadedPath = `${accountId}/${randomUUID()}.jpg`;
-      const { error } = await admin.storage.from("mineral-images").upload(uploadedPath, image, { contentType: "image/jpeg" });
+      const { error } = await admin.storage.from("produce-images").upload(uploadedPath, image, { contentType: "image/jpeg" });
       if (error) {
-        if (uploadedStoneCertificatePath) await admin.storage.from("stone-certificates").remove([uploadedStoneCertificatePath]);
+        if (uploadedProductCertificatePath) await admin.storage.from("product-certificates").remove([uploadedProductCertificatePath]);
         return NextResponse.json({ error: "The photo could not be uploaded." }, { status: 503 });
       }
       imagePath = uploadedPath;
     } else if (draft?.image_path) imagePath = draft.image_path;
     if (!imagePath) {
-      if (uploadedStoneCertificatePath) await admin.storage.from("stone-certificates").remove([uploadedStoneCertificatePath]);
+      if (uploadedProductCertificatePath) await admin.storage.from("product-certificates").remove([uploadedProductCertificatePath]);
       return NextResponse.json({ error: "Choose a product photo before submitting." }, { status: 400 });
     }
     const galleryPaths = [...retainedGalleryPaths];
     for (const rawImage of galleryImageData as string[]) {
       const match = /^data:image\/jpeg;base64,([A-Za-z\d+/=]+)$/.exec(rawImage);
       if (!match || match[1].length > 7_000_000) {
-        if (uploadedPath) await admin.storage.from("mineral-images").remove([uploadedPath]);
-        if (uploadedStoneCertificatePath) await admin.storage.from("stone-certificates").remove([uploadedStoneCertificatePath]);
+        if (uploadedPath) await admin.storage.from("produce-images").remove([uploadedPath]);
+        if (uploadedProductCertificatePath) await admin.storage.from("product-certificates").remove([uploadedProductCertificatePath]);
         return NextResponse.json({ error: "Choose PNG or JPG additional photos under 5 MB each." }, { status: 400 });
       }
       const image = Buffer.from(match[1], "base64");
       if (image.length > 5 * 1024 * 1024) {
-        if (uploadedPath) await admin.storage.from("mineral-images").remove([uploadedPath]);
-        if (uploadedStoneCertificatePath) await admin.storage.from("stone-certificates").remove([uploadedStoneCertificatePath]);
+        if (uploadedPath) await admin.storage.from("produce-images").remove([uploadedPath]);
+        if (uploadedProductCertificatePath) await admin.storage.from("product-certificates").remove([uploadedProductCertificatePath]);
         return NextResponse.json({ error: "Choose PNG or JPG additional photos under 5 MB each." }, { status: 400 });
       }
       const galleryPath = `${accountId}/${randomUUID()}.jpg`;
-      const { error } = await admin.storage.from("mineral-images").upload(galleryPath, image, { contentType: "image/jpeg" });
+      const { error } = await admin.storage.from("produce-images").upload(galleryPath, image, { contentType: "image/jpeg" });
       if (error) {
-        if (uploadedGalleryPaths.length) await admin.storage.from("mineral-images").remove(uploadedGalleryPaths);
-        if (uploadedPath) await admin.storage.from("mineral-images").remove([uploadedPath]);
-        if (uploadedStoneCertificatePath) await admin.storage.from("stone-certificates").remove([uploadedStoneCertificatePath]);
+        if (uploadedGalleryPaths.length) await admin.storage.from("produce-images").remove(uploadedGalleryPaths);
+        if (uploadedPath) await admin.storage.from("produce-images").remove([uploadedPath]);
+        if (uploadedProductCertificatePath) await admin.storage.from("product-certificates").remove([uploadedProductCertificatePath]);
         return NextResponse.json({ error: "An additional photo could not be uploaded." }, { status: 503 });
       }
       uploadedGalleryPaths.push(galleryPath);
       galleryPaths.push(galleryPath);
     }
     rowValues = {
-      ...common, mineral_name: mineralName, color, comment, listing_type: listingType, weight, unit,
-      smallest_stone_weight: smallestStoneWeight, largest_stone_weight: largestStoneWeight,
-      stone_weight_unit: stoneWeightUnit, seller_price: pricing.sellerPrice,
+      ...common, produce_name: produceName, color, comment, listing_type: listingType, weight, unit,
+      smallest_package_weight: smallestPackageWeight, largest_package_weight: largestPackageWeight,
+      package_weight_unit: packageWeightUnit, seller_price: pricing.sellerPrice,
       platform_fee_rate: pricing.platformFeeRate, platform_fee_amount: pricing.platformFeeAmount,
       price: pricing.marketPrice, currency, seller_name: sellerName,
       country, region, district, street, email, phone, image_path: imagePath, image_gallery_paths: galleryPaths,
-      stone_certificate_path: stoneCertificatePath,
+      product_certificate_path: productCertificatePath,
     };
   } else {
-    const mineralName = text(values, "mineral_name", 120);
+    const produceName = text(values, "produce_name", 120);
     const weight = text(values, "weight", 80);
     const unit = text(values, "unit", 10);
     const offer = positiveNumber(values, "offer");
@@ -411,16 +413,17 @@ export async function POST(request: Request) {
     const phone = text(values, "phone", 40);
     const optionalVariety = typeof values.color === "string" ? values.color.trim() : "";
     const optionalGrade = typeof values.quality === "string" ? values.quality.trim() : "";
-    const shape = "Uncut";
+    const shape = text(values, "shape", 20) ?? "Unprocessed";
     const quality = optionalGrade || "Not specified";
-    if (!mineralName || !weight || !["kg", "tons"].includes(unit ?? "") ||
+    if (!produceName || !weight || !["kg", "tons", "bags"].includes(unit ?? "") ||
+      !["Processed", "Unprocessed"].includes(shape) ||
       optionalVariety.length > 100 || optionalGrade.length > 200 ||
       !offer || !["TZS", "USD"].includes(currency ?? "") || !buyerName || !location || !validEmail(email) || !phone) {
       return NextResponse.json({ error: "Check the buyer request details and try again." }, { status: 400 });
     }
     const color = optionalVariety;
     rowValues = {
-      ...common, mineral_name: mineralName, weight, unit, color, shape, quality, offer, currency,
+      ...common, produce_name: produceName, weight, unit, color, shape, quality, offer, currency,
       buyer_name: buyerName, location, email, phone,
     };
   }
@@ -429,29 +432,29 @@ export async function POST(request: Request) {
     ? await admin.from(table).update(rowValues).eq("id", id).eq("website_user_id", accountId).in("status", ["pending", "rejected"]).select("id").maybeSingle()
     : await admin.from(table).insert(rowValues).select("id").single();
   if (result.error || !result.data) {
-    if (uploadedPath) await admin.storage.from("mineral-images").remove([uploadedPath]);
-    if (uploadedGalleryPaths.length) await admin.storage.from("mineral-images").remove(uploadedGalleryPaths);
-    if (uploadedStoneCertificatePath) await admin.storage.from("stone-certificates").remove([uploadedStoneCertificatePath]);
+    if (uploadedPath) await admin.storage.from("produce-images").remove([uploadedPath]);
+    if (uploadedGalleryPaths.length) await admin.storage.from("produce-images").remove(uploadedGalleryPaths);
+    if (uploadedProductCertificatePath) await admin.storage.from("product-certificates").remove([uploadedProductCertificatePath]);
     return NextResponse.json({ error: "The submission could not be saved." }, { status: 503 });
   }
   if (kind === "seller" && existing?.image_path && existing.image_path !== imagePath) {
-    await admin.storage.from("mineral-images").remove([existing.image_path]);
+    await admin.storage.from("produce-images").remove([existing.image_path]);
   }
   if (kind === "seller" && existing) {
     const retained = new Set(rowValues.image_gallery_paths as string[]);
     const removed = existing.image_gallery_paths.filter((path) => !retained.has(path));
-    if (removed.length) await admin.storage.from("mineral-images").remove(removed);
+    if (removed.length) await admin.storage.from("produce-images").remove(removed);
   }
-  if (kind === "seller" && existing?.stone_certificate_path && existing.stone_certificate_path !== stoneCertificatePath) {
-    await admin.storage.from("stone-certificates").remove([existing.stone_certificate_path]);
+  if (kind === "seller" && existing?.product_certificate_path && existing.product_certificate_path !== productCertificatePath) {
+    await admin.storage.from("product-certificates").remove([existing.product_certificate_path]);
   }
   if (kind === "seller" && draft?.image_path && draft.image_path !== imagePath) {
-    await admin.storage.from("mineral-images").remove([draft.image_path]);
+    await admin.storage.from("produce-images").remove([draft.image_path]);
   }
   if (kind === "seller") {
     const retained = new Set(rowValues.image_gallery_paths as string[]);
     const unusedDraftPaths = (draft?.image_gallery_paths ?? []).filter((path: string) => path.startsWith(`${accountId}/drafts/seller/`) && !retained.has(path));
-    if (unusedDraftPaths.length) await admin.storage.from("mineral-images").remove(unusedDraftPaths);
+    if (unusedDraftPaths.length) await admin.storage.from("produce-images").remove(unusedDraftPaths);
   }
   await admin.from("website_account_drafts").delete()
     .eq("website_user_id", accountId)
@@ -495,7 +498,7 @@ async function manageMarketplacePost(
       .eq("website_user_id", accountId)
       .maybeSingle();
     if (listingError) {
-      console.error("Could not load mineral gallery paths before post deletion.", listingError);
+      console.error("Could not load produce gallery paths before post deletion.", listingError);
       return NextResponse.json({ error: "The post could not be changed. Please try again." }, { status: 503 });
     }
     galleryPaths = Array.isArray(listing?.image_gallery_paths) ? listing.image_gallery_paths : [];
@@ -526,29 +529,29 @@ async function manageMarketplacePost(
     const cleanupFailures: string[] = [];
     if (kind === "seller" && typeof result.image_path === "string" && result.image_path) {
       try {
-        const { error: imageError } = await admin.storage.from("mineral-images").remove([result.image_path]);
+        const { error: imageError } = await admin.storage.from("produce-images").remove([result.image_path]);
         if (imageError) throw imageError;
       } catch (error) {
-        console.error("Could not remove deleted mineral image.", error);
-        cleanupFailures.push("mineral photo");
+        console.error("Could not remove deleted produce image.", error);
+        cleanupFailures.push("produce photo");
       }
     }
     if (kind === "seller" && galleryPaths.length) {
       try {
-        const { error: galleryError } = await admin.storage.from("mineral-images").remove(galleryPaths);
+        const { error: galleryError } = await admin.storage.from("produce-images").remove(galleryPaths);
         if (galleryError) throw galleryError;
       } catch (error) {
-        console.error("Could not remove deleted mineral gallery images.", error);
-        cleanupFailures.push("additional mineral photos");
+        console.error("Could not remove deleted produce gallery images.", error);
+        cleanupFailures.push("additional produce photos");
       }
     }
-    if (kind === "seller" && typeof result.stone_certificate_path === "string" && result.stone_certificate_path) {
+    if (kind === "seller" && typeof result.product_certificate_path === "string" && result.product_certificate_path) {
       try {
-        const { error: certificateError } = await admin.storage.from("stone-certificates").remove([result.stone_certificate_path]);
+        const { error: certificateError } = await admin.storage.from("product-certificates").remove([result.product_certificate_path]);
         if (certificateError) throw certificateError;
       } catch (error) {
-        console.error("Could not remove deleted mineral certificate.", error);
-        cleanupFailures.push("stone certificate");
+        console.error("Could not remove deleted produce certificate.", error);
+        cleanupFailures.push("product certificate");
       }
     }
     return NextResponse.json({

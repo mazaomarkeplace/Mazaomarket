@@ -158,7 +158,7 @@ export async function DELETE(request: Request) {
     if (certificateError) throw certificateError;
     const { error } = await admin.from("website_accounts").delete().eq("id", id);
     if (error) throw error;
-    if (imagePaths.length) await admin.storage.from("mineral-images").remove(imagePaths);
+    if (imagePaths.length) await admin.storage.from("produce-images").remove(imagePaths);
     const certificatePaths = (certificateRows ?? []).map((row) => row.file_path);
     if (certificatePaths.length) await admin.storage.from("account-certificates").remove(certificatePaths);
     return NextResponse.json({ deleted: true });

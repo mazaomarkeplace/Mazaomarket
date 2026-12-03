@@ -29,20 +29,20 @@ create table if not exists public.marketplace_private_offers (
   id uuid primary key default gen_random_uuid(),
   thread_id uuid not null references public.marketplace_private_offer_threads (id) on delete restrict,
   attempt_number smallint not null check (attempt_number between 1 and 3),
-  mineral_name text not null,
+  produce_name text not null,
   listing_type text not null check (listing_type in ('single', 'batch')),
   weight numeric not null check (weight > 0),
-  unit text not null check (unit in ('carats', 'g', 'kg', 'tons')),
-  smallest_stone_weight numeric,
-  largest_stone_weight numeric,
-  stone_weight_unit text check (stone_weight_unit in ('carats', 'g', 'kg')),
+  unit text not null check (unit in ('kg', 'tons', 'bags')),
+  smallest_package_weight numeric,
+  largest_package_weight numeric,
+  package_weight_unit text check (package_weight_unit = 'kg'),
   color text not null,
-  shape text not null check (shape in ('Cut', 'Uncut')),
+  shape text not null check (shape in ('Processed', 'Unprocessed')),
   quality text not null,
   image_path text not null,
-  certificate_path text,
-  certificate_file_name text,
-  certificate_content_type text,
+  product_certificate_path text,
+  product_certificate_file_name text,
+  product_certificate_content_type text,
   decline_reason text,
   decline_explanation text,
   declined_at timestamptz,
@@ -64,14 +64,13 @@ create table if not exists public.marketplace_private_offers (
   created_at timestamptz not null default now(),
   unique (thread_id, attempt_number),
   check (
-    (listing_type = 'single' and smallest_stone_weight is null and largest_stone_weight is null and stone_weight_unit is null)
+    (listing_type = 'single' and smallest_package_weight is null and largest_package_weight is null and package_weight_unit is null)
     or (
       listing_type = 'batch'
-      and smallest_stone_weight > 0
-      and largest_stone_weight >= smallest_stone_weight
-      and stone_weight_unit is not null
-      and largest_stone_weight * case stone_weight_unit when 'carats' then 0.2 when 'kg' then 1000 else 1 end
-        <= weight * case unit when 'carats' then 0.2 when 'kg' then 1000 when 'tons' then 1000000 else 1 end
+      and smallest_package_weight > 0
+      and largest_package_weight >= smallest_package_weight
+      and package_weight_unit is not null
+      and (unit = 'bags' or largest_package_weight <= weight * case unit when 'tons' then 1000 else 1 end)
     )
   ),
   check (total_price = seller_amount + platform_fee_amount)
@@ -95,12 +94,12 @@ create index if not exists marketplace_private_offers_thread_created_idx
 
 alter table public.marketplace_order_items
   add column if not exists private_offer_id uuid references public.marketplace_private_offers (id) on delete set null,
-  add column if not exists mineral_color text,
-  add column if not exists mineral_shape text,
-  add column if not exists mineral_quality text,
-  add column if not exists mineral_country text,
-  add column if not exists mineral_region text,
-  add column if not exists mineral_district text,
+  add column if not exists produce_color text,
+  add column if not exists produce_shape text,
+  add column if not exists produce_quality text,
+  add column if not exists produce_country text,
+  add column if not exists produce_region text,
+  add column if not exists produce_district text,
   add column if not exists private_inventory_key text;
 
 create unique index if not exists marketplace_order_items_private_offer_id_idx
@@ -113,15 +112,16 @@ create unique index if not exists marketplace_order_items_private_inventory_rese
     'delivered', 'disputed', 'payout_due', 'payout_paid', 'refund_due'
   );
 
+drop function if exists private.marketplace_private_offer_inventory_key(uuid, text, text, numeric, text, numeric, numeric, text, text, text, text, text, text, text);
 create or replace function private.marketplace_private_offer_inventory_key(
   p_seller_id uuid,
-  p_mineral_name text,
+  p_produce_name text,
   p_listing_type text,
   p_weight numeric,
   p_unit text,
-  p_smallest_stone_weight numeric,
-  p_largest_stone_weight numeric,
-  p_stone_weight_unit text,
+  p_smallest_package_weight numeric,
+  p_largest_package_weight numeric,
+  p_package_weight_unit text,
   p_color text,
   p_shape text,
   p_quality text,
@@ -136,13 +136,13 @@ set search_path = ''
 as $private_offer_inventory_key$
   select encode(extensions.digest(convert_to(concat_ws(chr(31),
     p_seller_id::text,
-    lower(trim(p_mineral_name)),
+    lower(trim(p_produce_name)),
     p_listing_type,
     trim_scale(p_weight)::text,
     p_unit,
-    coalesce(trim_scale(p_smallest_stone_weight)::text, ''),
-    coalesce(trim_scale(p_largest_stone_weight)::text, ''),
-    coalesce(p_stone_weight_unit, ''),
+    coalesce(trim_scale(p_smallest_package_weight)::text, ''),
+    coalesce(trim_scale(p_largest_package_weight)::text, ''),
+    coalesce(p_package_weight_unit, ''),
     lower(trim(p_color)),
     p_shape,
     lower(trim(p_quality)),
@@ -171,7 +171,7 @@ begin
         and item.private_inventory_key = new.inventory_key
         and item.status in ('awaiting_seller', 'awaiting_payment', 'payment_submitted', 'paid', 'shipped', 'delivered', 'disputed', 'payout_due', 'payout_paid', 'refund_due')
     ) then
-      raise exception 'This mineral is already reserved by another order.' using errcode = '22023';
+      raise exception 'This produce is already reserved by another order.' using errcode = '22023';
     end if;
 
     if exists (
@@ -182,7 +182,7 @@ begin
         and other_offer.status = 'awaiting_buyer_checkout'
         and other_offer.checkout_deadline > now()
     ) then
-      raise exception 'This mineral is temporarily reserved while another buyer completes checkout.' using errcode = '22023';
+      raise exception 'This produce is temporarily reserved while another buyer completes checkout.' using errcode = '22023';
     end if;
     new.checkout_deadline := now() + interval '30 minutes';
   elsif tg_op = 'UPDATE' and old.status = 'awaiting_buyer_checkout' and new.status <> 'awaiting_buyer_checkout' then
@@ -285,7 +285,7 @@ grant all on public.marketplace_private_offer_threads, public.marketplace_privat
 create or replace view public.marketplace_buy_requests
 with (security_barrier = true)
 as
-select request.id, request.mineral_name, request.weight, request.unit, request.color,
+select request.id, request.produce_name, request.weight, request.unit, request.color,
   request.shape, request.quality, request.offer, request.currency, request.location,
   request.status, request.created_at, request.is_active,
   (request.website_user_id is not null) as offer_enabled
@@ -302,13 +302,13 @@ create or replace function public.send_marketplace_private_offer(
   p_seller_id uuid,
   p_request_id bigint,
   p_thread_id uuid,
-  p_mineral_name text,
+  p_produce_name text,
   p_listing_type text,
   p_weight numeric,
   p_unit text,
-  p_smallest_stone_weight numeric,
-  p_largest_stone_weight numeric,
-  p_stone_weight_unit text,
+  p_smallest_package_weight numeric,
+  p_largest_package_weight numeric,
+  p_package_weight_unit text,
   p_color text,
   p_shape text,
   p_quality text,
@@ -334,12 +334,12 @@ declare
   new_offer_id uuid;
   item_inventory_key text;
 begin
-  if p_mineral_name is null or length(trim(p_mineral_name)) not between 1 and 120
+  if p_produce_name is null or length(trim(p_produce_name)) not between 1 and 120
     or p_listing_type not in ('single', 'batch')
     or p_weight is null or p_weight <= 0
-    or p_unit not in ('carats', 'g', 'kg', 'tons')
+    or p_unit not in ('kg', 'tons', 'bags')
     or p_color is null or length(trim(p_color)) not between 1 and 100
-    or p_shape not in ('Cut', 'Uncut')
+    or p_shape not in ('Processed', 'Unprocessed')
     or p_quality is null or length(trim(p_quality)) not between 1 and 200
     or p_image_path is null or length(p_image_path) > 500
     or p_country is null or length(trim(p_country)) not between 1 and 100
@@ -347,15 +347,14 @@ begin
     or p_district is null or length(trim(p_district)) not between 1 and 100
     or p_seller_amount is null or p_seller_amount <= 0
     or p_currency not in ('TZS', 'USD')
-    or (p_listing_type = 'single' and (p_smallest_stone_weight is not null or p_largest_stone_weight is not null or p_stone_weight_unit is not null))
+    or (p_listing_type = 'single' and (p_smallest_package_weight is not null or p_largest_package_weight is not null or p_package_weight_unit is not null))
     or (p_listing_type = 'batch' and (
-      p_smallest_stone_weight is null or p_smallest_stone_weight <= 0
-      or p_largest_stone_weight is null or p_largest_stone_weight < p_smallest_stone_weight
-      or p_stone_weight_unit not in ('carats', 'g', 'kg')
-      or p_largest_stone_weight * case p_stone_weight_unit when 'carats' then 0.2 when 'kg' then 1000 else 1 end
-        > p_weight * case p_unit when 'carats' then 0.2 when 'kg' then 1000 when 'tons' then 1000000 else 1 end
+      p_smallest_package_weight is null or p_smallest_package_weight <= 0
+      or p_largest_package_weight is null or p_largest_package_weight < p_smallest_package_weight
+      or p_package_weight_unit <> 'kg'
+      or (p_unit <> 'bags' and p_largest_package_weight > p_weight * case p_unit when 'tons' then 1000 else 1 end)
     )) then
-    raise exception 'Check all private mineral offer details and try again.' using errcode = '22023';
+    raise exception 'Check all private produce offer details and try again.' using errcode = '22023';
   end if;
   if not private.is_market_open() then
     raise exception 'The marketplace is closed. Please send offers when it reopens.' using errcode = '22023';
@@ -379,10 +378,10 @@ begin
     select 1 from public.website_account_certificates as certificate
     where certificate.website_user_id = p_seller_id and certificate.status = 'approved'
   ) then
-    raise exception 'An approved dealer or broker licence is required to send a private mineral offer.' using errcode = '42501';
+    raise exception 'An approved dealer or broker licence is required to send a private produce offer.' using errcode = '42501';
   end if;
   if split_part(p_image_path, '/', 1) <> p_seller_id::text then
-    raise exception 'The mineral photo must belong to your seller account.' using errcode = '42501';
+    raise exception 'The produce photo must belong to your seller account.' using errcode = '42501';
   end if;
 
   select * into request_row
@@ -410,8 +409,8 @@ begin
     raise exception 'This buyer request already has an active or completed order.' using errcode = '22023';
   end if;
   item_inventory_key := private.marketplace_private_offer_inventory_key(
-    p_seller_id, p_mineral_name, p_listing_type, p_weight, p_unit,
-    p_smallest_stone_weight, p_largest_stone_weight, p_stone_weight_unit,
+    p_seller_id, p_produce_name, p_listing_type, p_weight, p_unit,
+    p_smallest_package_weight, p_largest_package_weight, p_package_weight_unit,
     p_color, p_shape, p_quality, p_country, p_region, p_district
   );
   if exists (
@@ -420,7 +419,7 @@ begin
       and private_inventory_key = item_inventory_key
       and status in ('awaiting_seller', 'awaiting_payment', 'payment_submitted', 'paid', 'shipped', 'delivered', 'disputed', 'payout_due', 'payout_paid', 'refund_due')
   ) then
-    raise exception 'This mineral is already reserved by an active order.' using errcode = '22023';
+    raise exception 'This produce is already reserved by an active order.' using errcode = '22023';
   end if;
 
   if p_thread_id is null then
@@ -478,12 +477,12 @@ begin
   returning * into selected_thread;
 
   insert into public.marketplace_private_offers (
-    thread_id, attempt_number, mineral_name, listing_type, weight, unit,
-    smallest_stone_weight, largest_stone_weight, stone_weight_unit, color, shape, quality, image_path,
+    thread_id, attempt_number, produce_name, listing_type, weight, unit,
+    smallest_package_weight, largest_package_weight, package_weight_unit, color, shape, quality, image_path,
     country, region, district, inventory_key, seller_amount, platform_fee_rate, platform_fee_amount, total_price, currency
   ) values (
-    selected_thread.id, selected_thread.attempt_count, trim(p_mineral_name), p_listing_type, p_weight, p_unit,
-    p_smallest_stone_weight, p_largest_stone_weight, p_stone_weight_unit, trim(p_color), p_shape, trim(p_quality),
+    selected_thread.id, selected_thread.attempt_count, trim(p_produce_name), p_listing_type, p_weight, p_unit,
+    p_smallest_package_weight, p_largest_package_weight, p_package_weight_unit, trim(p_color), p_shape, trim(p_quality),
     p_image_path, trim(p_country), trim(p_region), trim(p_district), item_inventory_key, rounded_seller_amount, fee_rate, fee_amount, buyer_total, p_currency
   )
   returning id into new_offer_id;
@@ -651,16 +650,17 @@ end;
 $cancel_marketplace_private_offer_acceptance$;
 
 drop function if exists public.confirm_marketplace_private_offer(uuid, uuid);
+drop function if exists public.confirm_marketplace_private_offer(uuid, uuid, text, text, numeric, text, numeric, numeric, text, text, text, text, text, text, text);
 create or replace function public.confirm_marketplace_private_offer(
   p_seller_id uuid,
   p_offer_id uuid,
-  p_mineral_name text,
+  p_produce_name text,
   p_listing_type text,
   p_weight numeric,
   p_unit text,
-  p_smallest_stone_weight numeric,
-  p_largest_stone_weight numeric,
-  p_stone_weight_unit text,
+  p_smallest_package_weight numeric,
+  p_largest_package_weight numeric,
+  p_package_weight_unit text,
   p_color text,
   p_shape text,
   p_quality text,
@@ -678,25 +678,24 @@ declare
   selected_thread public.marketplace_private_offer_threads%rowtype;
   item_inventory_key text;
 begin
-  if p_mineral_name is null or length(trim(p_mineral_name)) not between 1 and 120
+  if p_produce_name is null or length(trim(p_produce_name)) not between 1 and 120
     or p_listing_type not in ('single', 'batch')
     or p_weight is null or p_weight <= 0
-    or p_unit not in ('carats', 'g', 'kg', 'tons')
+    or p_unit not in ('kg', 'tons', 'bags')
     or p_color is null or length(trim(p_color)) not between 1 and 100
-    or p_shape not in ('Cut', 'Uncut')
+    or p_shape not in ('Processed', 'Unprocessed')
     or p_quality is null or length(trim(p_quality)) not between 1 and 200
     or p_country is null or length(trim(p_country)) not between 1 and 100
     or p_region is null or length(trim(p_region)) not between 1 and 100
     or p_district is null or length(trim(p_district)) not between 1 and 100
-    or (p_listing_type = 'single' and (p_smallest_stone_weight is not null or p_largest_stone_weight is not null or p_stone_weight_unit is not null))
+    or (p_listing_type = 'single' and (p_smallest_package_weight is not null or p_largest_package_weight is not null or p_package_weight_unit is not null))
     or (p_listing_type = 'batch' and (
-      p_smallest_stone_weight is null or p_smallest_stone_weight <= 0
-      or p_largest_stone_weight is null or p_largest_stone_weight < p_smallest_stone_weight
-      or p_stone_weight_unit not in ('carats', 'g', 'kg')
-      or p_largest_stone_weight * case p_stone_weight_unit when 'carats' then 0.2 when 'kg' then 1000 else 1 end
-        > p_weight * case p_unit when 'carats' then 0.2 when 'kg' then 1000 when 'tons' then 1000000 else 1 end
+      p_smallest_package_weight is null or p_smallest_package_weight <= 0
+      or p_largest_package_weight is null or p_largest_package_weight < p_smallest_package_weight
+      or p_package_weight_unit <> 'kg'
+      or (p_unit <> 'bags' and p_largest_package_weight > p_weight * case p_unit when 'tons' then 1000 else 1 end)
     )) then
-    raise exception 'Check all final mineral details and try again.' using errcode = '22023';
+    raise exception 'Check all final produce details and try again.' using errcode = '22023';
   end if;
   select offers.* into selected_offer
   from public.marketplace_private_offers as offers
@@ -713,8 +712,8 @@ begin
     raise exception 'An active seller account is required.' using errcode = '42501';
   end if;
   item_inventory_key := private.marketplace_private_offer_inventory_key(
-    p_seller_id, p_mineral_name, p_listing_type, p_weight, p_unit,
-    p_smallest_stone_weight, p_largest_stone_weight, p_stone_weight_unit,
+    p_seller_id, p_produce_name, p_listing_type, p_weight, p_unit,
+    p_smallest_package_weight, p_largest_package_weight, p_package_weight_unit,
     p_color, p_shape, p_quality, p_country, p_region, p_district
   );
   if exists (
@@ -723,16 +722,16 @@ begin
       and private_inventory_key = item_inventory_key
       and status in ('awaiting_seller', 'awaiting_payment', 'payment_submitted', 'paid', 'shipped', 'delivered', 'disputed', 'payout_due', 'payout_paid', 'refund_due')
   ) then
-    raise exception 'This mineral is already reserved by an active order.' using errcode = '22023';
+    raise exception 'This produce is already reserved by an active order.' using errcode = '22023';
   end if;
   update public.marketplace_private_offers set
-    mineral_name = trim(p_mineral_name),
+    produce_name = trim(p_produce_name),
     listing_type = p_listing_type,
     weight = p_weight,
     unit = p_unit,
-    smallest_stone_weight = p_smallest_stone_weight,
-    largest_stone_weight = p_largest_stone_weight,
-    stone_weight_unit = p_stone_weight_unit,
+    smallest_package_weight = p_smallest_package_weight,
+    largest_package_weight = p_largest_package_weight,
+    package_weight_unit = p_package_weight_unit,
     color = trim(p_color),
     shape = p_shape,
     quality = trim(p_quality),
@@ -838,12 +837,12 @@ begin
 
   begin
     insert into public.marketplace_order_items (
-      order_id, listing_id, seller_id, seller_email, mineral_name, listing_type, weight, unit,
+      order_id, listing_id, seller_id, seller_email, produce_name, listing_type, weight, unit,
       image_path, currency, total_price, seller_amount, platform_fee_rate, platform_fee_amount, seller_response_deadline,
-      status, seller_responded_at, private_offer_id, mineral_color, mineral_shape, mineral_quality, mineral_country, mineral_region, mineral_district,
+      status, seller_responded_at, private_offer_id, produce_color, produce_shape, produce_quality, produce_country, produce_region, produce_district,
       private_inventory_key
     ) values (
-      new_order.id, null, seller.id, seller.email, selected_offer.mineral_name, selected_offer.listing_type,
+      new_order.id, null, seller.id, seller.email, selected_offer.produce_name, selected_offer.listing_type,
       selected_offer.weight, selected_offer.unit, selected_offer.image_path, selected_offer.currency, selected_offer.total_price,
       selected_offer.seller_amount, selected_offer.platform_fee_rate, selected_offer.platform_fee_amount,
       new_order.seller_response_deadline,
@@ -854,7 +853,7 @@ begin
       selected_offer.inventory_key
     );
   exception when unique_violation then
-    raise exception 'This mineral is already reserved by another active order.' using errcode = '23505';
+    raise exception 'This produce is already reserved by another active order.' using errcode = '23505';
   end;
   if selected_offer.availability_confirmed_at is not null then
     update public.marketplace_orders
@@ -874,9 +873,9 @@ begin
         or (
           competing_thread.seller_id = selected_thread.seller_id
           and exists (
-            select 1 from public.marketplace_private_offers as same_mineral
-            where same_mineral.thread_id = competing_thread.id
-              and same_mineral.inventory_key = selected_offer.inventory_key
+            select 1 from public.marketplace_private_offers as same_produce
+            where same_produce.thread_id = competing_thread.id
+              and same_produce.inventory_key = selected_offer.inventory_key
           )
         )
       )
@@ -891,9 +890,9 @@ begin
       or (
         competing_thread.seller_id = selected_thread.seller_id
         and exists (
-          select 1 from public.marketplace_private_offers as same_mineral
-          where same_mineral.thread_id = competing_thread.id
-            and same_mineral.inventory_key = selected_offer.inventory_key
+          select 1 from public.marketplace_private_offers as same_produce
+          where same_produce.thread_id = competing_thread.id
+            and same_produce.inventory_key = selected_offer.inventory_key
         )
       )
     );

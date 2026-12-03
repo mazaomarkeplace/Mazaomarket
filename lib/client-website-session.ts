@@ -1,9 +1,9 @@
 "use client";
 
-const SESSION_STORAGE_KEY = "madinimarket:website-session:v1";
-const SUPABASE_STORAGE_KEY = "madinimarket:supabase-storage-key:v1";
-const TAB_ID_STORAGE_KEY = "madinimarket:tab-id:v1";
-const WINDOW_NAME_PREFIX = "__madinimarket_tab_v1__:";
+const SESSION_STORAGE_KEY = "mazaomarket:website-session:v1";
+const SUPABASE_STORAGE_KEY = "mazaomarket:supabase-storage-key:v1";
+const TAB_ID_STORAGE_KEY = "mazaomarket:tab-id:v1";
+const WINDOW_NAME_PREFIX = "__mazaomarket_tab_v1__:";
 
 function ensureTabIdentity() {
   let tabId = window.sessionStorage.getItem(TAB_ID_STORAGE_KEY);
@@ -13,7 +13,7 @@ function ensureTabIdentity() {
 
   if (tabId && namedTabId !== tabId) {
     window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
-    const oldSupabaseStorageKey = `madinimarket-auth-${tabId}`;
+    const oldSupabaseStorageKey = `mazaomarket-auth-${tabId}`;
     window.sessionStorage.removeItem(oldSupabaseStorageKey);
     window.sessionStorage.removeItem(SUPABASE_STORAGE_KEY);
     tabId = null;
@@ -50,7 +50,7 @@ export function getSupabaseTabStorageKey() {
     tabKey = tabId;
     window.sessionStorage.setItem(SUPABASE_STORAGE_KEY, tabKey);
   }
-  return `madinimarket-auth-${tabKey}`;
+  return `mazaomarket-auth-${tabKey}`;
 }
 
 export function fetchWithWebsiteSession(input: RequestInfo | URL, init?: RequestInit) {

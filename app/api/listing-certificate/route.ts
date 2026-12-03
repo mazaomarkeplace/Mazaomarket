@@ -30,21 +30,21 @@ export async function GET(request: Request) {
     });
     const { data: listing, error: listingError } = await publicClient
       .from("market_listing_feed")
-      .select("stone_certificate_path")
+      .select("product_certificate_path")
       .eq("id", id)
       .maybeSingle();
     if (listingError) throw listingError;
     if (!listing) return NextResponse.json({ error: "This listing is not available." }, { status: 404 });
-    if (!listing.stone_certificate_path) {
+    if (!listing.product_certificate_path) {
       return NextResponse.json({ error: "No certificate was uploaded for this listing." }, { status: 404 });
     }
 
     const admin = createSupabaseAdminClient();
     const { data: certificate, error: downloadError } = await admin.storage
-      .from("stone-certificates")
-      .download(listing.stone_certificate_path);
+      .from("product-certificates")
+      .download(listing.product_certificate_path);
     if (downloadError || !certificate) {
-      throw downloadError ?? new Error("Could not download the stone certificate.");
+      throw downloadError ?? new Error("Could not download the product certificate.");
     }
     const contentType = ["application/pdf", "image/jpeg"].includes(certificate.type)
       ? certificate.type
@@ -59,7 +59,7 @@ export async function GET(request: Request) {
       },
     });
   } catch (error) {
-    console.error("Could not open listing stone certificate", error);
-    return NextResponse.json({ error: "Could not open the stone certificate. Please try again." }, { status: 500 });
+    console.error("Could not open listing product certificate", error);
+    return NextResponse.json({ error: "Could not open the product certificate. Please try again." }, { status: 500 });
   }
 }

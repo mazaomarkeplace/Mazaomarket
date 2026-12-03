@@ -82,14 +82,14 @@ using (status = 'approved' and is_active = true and (select private.is_website_a
 create or replace view public.marketplace_listings
 with (security_barrier = true)
 as
-select listing.id, listing.mineral_name, listing.weight, listing.unit, listing.price, listing.currency,
+select listing.id, listing.produce_name, listing.weight, listing.unit, listing.price, listing.currency,
   listing.country, listing.region, listing.district, listing.image_path, listing.status, listing.created_at, listing.is_active,
   exists (
     select 1 from public.website_account_certificates as certificate
     where certificate.website_user_id = listing.website_user_id
       and certificate.status = 'approved'
   ) as verified_seller,
-  listing.listing_type, listing.smallest_stone_weight, listing.largest_stone_weight, listing.stone_weight_unit,
+  listing.listing_type, listing.smallest_package_weight, listing.largest_package_weight, listing.package_weight_unit,
   listing.seller_price, listing.platform_fee_rate, listing.platform_fee_amount
 from public.listings as listing
 where listing.status = 'approved' and listing.is_active = true
@@ -98,7 +98,7 @@ where listing.status = 'approved' and listing.is_active = true
 create or replace view public.marketplace_buy_requests
 with (security_barrier = true)
 as
-select request.id, request.mineral_name, request.weight, request.unit, request.color,
+select request.id, request.produce_name, request.weight, request.unit, request.color,
   request.shape, request.quality, request.offer, request.currency, request.location,
   request.status, request.created_at, request.is_active
 from public.buy_requests as request

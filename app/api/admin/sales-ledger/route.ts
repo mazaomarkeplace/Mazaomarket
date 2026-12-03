@@ -63,7 +63,7 @@ export async function GET(request: Request) {
     const orders = [];
     for (let from = 0; ; from += PAGE_SIZE) {
       const { data, error } = await admin.from("marketplace_orders")
-        .select("id, control_number, payment_status, payment_verified_at, items:marketplace_order_items(id, mineral_name, status, total_price, seller_amount, platform_fee_rate, platform_fee_amount, currency)")
+        .select("id, control_number, payment_status, payment_verified_at, items:marketplace_order_items(id, produce_name, status, total_price, seller_amount, platform_fee_rate, platform_fee_amount, currency)")
         .eq("payment_status", "paid")
         .not("payment_verified_at", "is", null)
         .order("payment_verified_at", { ascending: false })
@@ -108,7 +108,7 @@ export async function GET(request: Request) {
           orderId: order.id,
           controlNumber: order.control_number,
           verifiedAt: order.payment_verified_at,
-          mineralName: item.mineral_name,
+          produceName: item.produce_name,
           status: orderCompleted ? "completed" : item.status,
           currency,
           grossSales,

@@ -88,11 +88,11 @@ alter table public.listings
   alter column user_id drop not null,
   add column if not exists website_user_id uuid references public.website_accounts (id) on delete cascade,
   add column if not exists image_path text,
-  add column if not exists stone_certificate_path text,
+  add column if not exists product_certificate_path text,
   add column if not exists listing_type text not null default 'single',
-  add column if not exists smallest_stone_weight numeric,
-  add column if not exists largest_stone_weight numeric,
-  add column if not exists stone_weight_unit text,
+  add column if not exists smallest_package_weight numeric,
+  add column if not exists largest_package_weight numeric,
+  add column if not exists package_weight_unit text,
   add column if not exists seller_price numeric,
   add column if not exists platform_fee_rate numeric not null default 0,
   add column if not exists platform_fee_amount numeric not null default 0,
@@ -102,6 +102,8 @@ alter table public.listings
   add column if not exists reviewed_at timestamptz;
 update public.listings set seller_price = price where seller_price is null;
 alter table public.listings alter column seller_price set not null;
+alter table public.listings drop constraint if exists listings_unit_check;
+alter table public.listings add constraint listings_unit_check check (unit in ('kg', 'tons', 'bags'));
 alter table public.listings drop constraint if exists listings_listing_type_check;
 alter table public.listings add constraint listings_listing_type_check check (listing_type in ('single', 'batch'));
 alter table public.listings drop constraint if exists listings_price_breakdown_check;
@@ -109,20 +111,19 @@ alter table public.listings add constraint listings_price_breakdown_check check 
   seller_price > 0 and platform_fee_rate between 0 and 1 and platform_fee_amount >= 0
   and price = seller_price + platform_fee_amount
 );
-alter table public.listings drop constraint if exists listings_stone_weight_unit_check;
-alter table public.listings add constraint listings_stone_weight_unit_check check (stone_weight_unit is null or stone_weight_unit in ('carats', 'g', 'kg'));
+alter table public.listings drop constraint if exists listings_package_weight_unit_check;
+alter table public.listings add constraint listings_package_weight_unit_check check (package_weight_unit is null or package_weight_unit = 'kg');
 alter table public.listings drop constraint if exists listings_batch_weights_check;
 alter table public.listings add constraint listings_batch_weights_check check (
-  (listing_type = 'single' and smallest_stone_weight is null and largest_stone_weight is null and stone_weight_unit is null)
+  (listing_type = 'single' and smallest_package_weight is null and largest_package_weight is null and package_weight_unit is null)
   or
   (listing_type = 'batch'
-    and smallest_stone_weight is not null
-    and largest_stone_weight is not null
-    and smallest_stone_weight > 0
-    and largest_stone_weight >= smallest_stone_weight
-    and stone_weight_unit is not null
-    and largest_stone_weight * case stone_weight_unit when 'carats' then 0.2 when 'kg' then 1000 else 1 end
-      <= weight * case unit when 'carats' then 0.2 when 'kg' then 1000 when 'tons' then 1000000 else 1 end)
+    and smallest_package_weight is not null
+    and largest_package_weight is not null
+    and smallest_package_weight > 0
+    and largest_package_weight >= smallest_package_weight
+    and package_weight_unit is not null
+    and (unit = 'bags' or largest_package_weight <= weight * case unit when 'tons' then 1000 else 1 end))
 );
 alter table public.listings drop constraint if exists listings_status_check;
 alter table public.listings add constraint listings_status_check check (status in ('pending', 'approved', 'rejected'));
@@ -134,6 +135,11 @@ alter table public.buy_requests
   add column if not exists review_message text,
   add column if not exists reviewed_by uuid references public.profiles (id),
   add column if not exists reviewed_at timestamptz;
+alter table public.buy_requests drop constraint if exists buy_requests_unit_check;
+alter table public.buy_requests add constraint buy_requests_unit_check check (unit in ('kg', 'tons', 'bags'));
+alter table public.buy_requests drop constraint if exists buy_requests_shape_check;
+update public.buy_requests set shape = case shape when 'Cut' then 'Processed' when 'Uncut' then 'Unprocessed' else shape end;
+alter table public.buy_requests add constraint buy_requests_shape_check check (shape in ('Processed', 'Unprocessed'));
 alter table public.buy_requests drop constraint if exists buy_requests_status_check;
 alter table public.buy_requests add constraint buy_requests_status_check check (status in ('pending', 'approved', 'rejected'));
 
@@ -190,7 +196,7 @@ begin
       from public.marketplace_settings as settings
       where settings.id = true;
     if fee_rate is null then
-      raise exception 'Mineral listing fee settings are unavailable'
+      raise exception 'Produce listing fee settings are unavailable'
         using errcode = '23514';
     end if;
   else
@@ -406,9 +412,9 @@ grant all privileges on public.subscription_plans, public.account_subscriptions 
 create or replace view public.marketplace_listings
 with (security_barrier = true)
 as
-select listing.id, listing.mineral_name, listing.weight, listing.unit, listing.price, listing.currency,
+select listing.id, listing.produce_name, listing.weight, listing.unit, listing.price, listing.currency,
   listing.country, listing.region, listing.district, listing.image_path, listing.status, listing.created_at, listing.is_active,
-  listing.listing_type, listing.smallest_stone_weight, listing.largest_stone_weight, listing.stone_weight_unit,
+  listing.listing_type, listing.smallest_package_weight, listing.largest_package_weight, listing.package_weight_unit,
   listing.seller_price, listing.platform_fee_rate, listing.platform_fee_amount
 from public.listings as listing
 where listing.status = 'approved' and listing.is_active = true
@@ -420,7 +426,7 @@ where listing.status = 'approved' and listing.is_active = true
 create or replace view public.marketplace_buy_requests
 with (security_barrier = true)
 as
-select request.id, request.mineral_name, request.weight, request.unit, request.color,
+select request.id, request.produce_name, request.weight, request.unit, request.color,
   request.shape, request.quality, request.offer, request.currency, request.location,
   request.status, request.created_at, request.is_active
 from public.buy_requests as request
@@ -450,29 +456,29 @@ where listing.status = 'approved' and listing.is_active = true
 grant select on public.market_listing_feed to anon, authenticated;
 
 insert into storage.buckets (id, name, public, allowed_mime_types, file_size_limit)
-values ('mineral-images', 'mineral-images', false, array['image/png', 'image/jpeg'], 5242880)
+values ('produce-images', 'produce-images', false, array['image/png', 'image/jpeg'], 5242880)
 on conflict (id) do update set public = false, allowed_mime_types = excluded.allowed_mime_types, file_size_limit = excluded.file_size_limit;
 
 insert into storage.buckets (id, name, public, allowed_mime_types, file_size_limit)
-values ('stone-certificates', 'stone-certificates', false, array['application/pdf', 'image/jpeg'], 10485760)
+values ('product-certificates', 'product-certificates', false, array['application/pdf', 'image/jpeg'], 10485760)
 on conflict (id) do update set public = false, allowed_mime_types = excluded.allowed_mime_types, file_size_limit = excluded.file_size_limit;
 
-drop policy if exists "Owners upload mineral images" on storage.objects;
-drop policy if exists "Owners and reviewers read mineral images" on storage.objects;
-drop policy if exists "Public can read approved mineral images" on storage.objects;
-create policy "Owners upload mineral images" on storage.objects for insert to authenticated
-with check (bucket_id = 'mineral-images' and (storage.foldername(name))[1] = (select auth.uid())::text);
-create policy "Owners and reviewers read mineral images" on storage.objects for select to authenticated
+drop policy if exists "Owners upload produce images" on storage.objects;
+drop policy if exists "Owners and reviewers read produce images" on storage.objects;
+drop policy if exists "Public can read approved produce images" on storage.objects;
+create policy "Owners upload produce images" on storage.objects for insert to authenticated
+with check (bucket_id = 'produce-images' and (storage.foldername(name))[1] = (select auth.uid())::text);
+create policy "Owners and reviewers read produce images" on storage.objects for select to authenticated
 using (
-  bucket_id = 'mineral-images'
+  bucket_id = 'produce-images'
   and (
     (storage.foldername(name))[1] = (select auth.uid())::text
     or (select private.is_admin())
     or exists (select 1 from public.marketplace_listings where image_path = name)
   )
 );
-create policy "Public can read approved mineral images" on storage.objects for select to anon, authenticated
+create policy "Public can read approved produce images" on storage.objects for select to anon, authenticated
 using (
-  bucket_id = 'mineral-images'
+  bucket_id = 'produce-images'
   and exists (select 1 from public.marketplace_listings where image_path = name)
 );

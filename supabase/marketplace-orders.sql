@@ -49,7 +49,7 @@ create table if not exists public.marketplace_order_items (
   listing_id bigint references public.listings (id) on delete set null,
   seller_id uuid references public.website_accounts (id) on delete set null,
   seller_email text not null,
-  mineral_name text not null,
+  produce_name text not null,
   listing_type text not null,
   weight numeric not null,
   unit text not null,
@@ -229,10 +229,10 @@ begin
   end loop;
 
   insert into public.marketplace_order_items (
-    order_id, listing_id, seller_id, seller_email, mineral_name, listing_type, weight, unit, image_path,
+    order_id, listing_id, seller_id, seller_email, produce_name, listing_type, weight, unit, image_path,
     currency, total_price, seller_amount, platform_fee_rate, platform_fee_amount, seller_response_deadline
   )
-  select new_order.id, listing.id, listing.website_user_id, account.email, listing.mineral_name,
+  select new_order.id, listing.id, listing.website_user_id, account.email, listing.produce_name,
     listing.listing_type, listing.weight, listing.unit, listing.image_path, listing.currency,
     listing.price, listing.seller_price, listing.platform_fee_rate, listing.platform_fee_amount,
     new_order.seller_response_deadline

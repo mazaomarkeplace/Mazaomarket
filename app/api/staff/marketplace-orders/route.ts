@@ -37,7 +37,7 @@ export async function GET(request: Request) {
   if (!orderIds.length) return NextResponse.json({ orders: [], totalCount, page, pageSize: 25 });
 
   const { data: orders, error: ordersError } = await staff.admin.from("marketplace_orders")
-    .select("id, control_number, created_at, items:marketplace_order_items(id, seller_id, mineral_name, weight, unit, status, shipping_carrier, tracking_number)")
+    .select("id, control_number, created_at, items:marketplace_order_items(id, seller_id, produce_name, weight, unit, status, shipping_carrier, tracking_number)")
     .in("id", orderIds);
   if (ordersError) {
     console.error("Order operations staff could not load delivery task details.", ordersError);

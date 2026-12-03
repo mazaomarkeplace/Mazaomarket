@@ -7,14 +7,14 @@ alter table public.website_account_drafts
 create or replace view public.marketplace_listings
 with (security_barrier = true)
 as
-select listing.id, listing.mineral_name, listing.weight, listing.unit, listing.price, listing.currency,
+select listing.id, listing.produce_name, listing.weight, listing.unit, listing.price, listing.currency,
   listing.country, listing.region, listing.district, listing.image_path, listing.status, listing.created_at, listing.is_active,
   exists (
     select 1 from public.website_account_certificates as certificate
     where certificate.website_user_id = listing.website_user_id
       and certificate.status = 'approved'
   ) as verified_seller,
-  listing.listing_type, listing.smallest_stone_weight, listing.largest_stone_weight, listing.stone_weight_unit,
+  listing.listing_type, listing.smallest_package_weight, listing.largest_package_weight, listing.package_weight_unit,
   listing.seller_price, listing.platform_fee_rate, listing.platform_fee_amount, listing.color, listing.comment,
   listing.image_gallery_paths
 from public.listings as listing
@@ -42,10 +42,10 @@ where private.is_market_open()
 
 grant select on public.marketplace_listings, public.market_listing_feed to anon, authenticated;
 
-drop policy if exists "Public can read approved mineral images" on storage.objects;
-create policy "Public can read approved mineral images" on storage.objects for select to anon, authenticated
+drop policy if exists "Public can read approved produce images" on storage.objects;
+create policy "Public can read approved produce images" on storage.objects for select to anon, authenticated
 using (
-  bucket_id = 'mineral-images'
+  bucket_id = 'produce-images'
   and exists (
     select 1
     from public.marketplace_listings as listing

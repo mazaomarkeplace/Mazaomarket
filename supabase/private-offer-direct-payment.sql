@@ -100,13 +100,13 @@ begin
 
   begin
     insert into public.marketplace_order_items (
-      order_id, listing_id, seller_id, seller_email, mineral_name, listing_type, weight, unit,
+      order_id, listing_id, seller_id, seller_email, produce_name, listing_type, weight, unit,
       image_path, currency, total_price, seller_amount, platform_fee_rate, platform_fee_amount,
       seller_response_deadline, status, seller_responded_at, private_offer_id,
-      mineral_color, mineral_shape, mineral_quality, mineral_country, mineral_region, mineral_district,
+      produce_color, produce_shape, produce_quality, produce_country, produce_region, produce_district,
       private_inventory_key
     ) values (
-      new_order.id, null, seller.id, seller.email, selected_offer.mineral_name, selected_offer.listing_type,
+      new_order.id, null, seller.id, seller.email, selected_offer.produce_name, selected_offer.listing_type,
       selected_offer.weight, selected_offer.unit, selected_offer.image_path, selected_offer.currency,
       selected_offer.total_price, selected_offer.seller_amount, selected_offer.platform_fee_rate,
       selected_offer.platform_fee_amount, new_order.seller_response_deadline,
@@ -116,7 +116,7 @@ begin
       selected_offer.country, selected_offer.region, selected_offer.district, selected_offer.inventory_key
     );
   exception when unique_violation then
-    raise exception 'This mineral is already reserved by another active order.' using errcode = '23505';
+    raise exception 'This produce is already reserved by another active order.' using errcode = '23505';
   end;
 
   if selected_offer.availability_confirmed_at is not null then
@@ -138,9 +138,9 @@ begin
         or (
           competing_thread.seller_id = selected_thread.seller_id
           and exists (
-            select 1 from public.marketplace_private_offers as same_mineral
-            where same_mineral.thread_id = competing_thread.id
-              and same_mineral.inventory_key = selected_offer.inventory_key
+            select 1 from public.marketplace_private_offers as same_produce
+            where same_produce.thread_id = competing_thread.id
+              and same_produce.inventory_key = selected_offer.inventory_key
           )
         )
       )
@@ -155,9 +155,9 @@ begin
       or (
         competing_thread.seller_id = selected_thread.seller_id
         and exists (
-          select 1 from public.marketplace_private_offers as same_mineral
-          where same_mineral.thread_id = competing_thread.id
-            and same_mineral.inventory_key = selected_offer.inventory_key
+          select 1 from public.marketplace_private_offers as same_produce
+          where same_produce.thread_id = competing_thread.id
+            and same_produce.inventory_key = selected_offer.inventory_key
         )
       )
     );

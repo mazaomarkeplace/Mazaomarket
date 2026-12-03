@@ -17,10 +17,10 @@ export async function GET(request: Request) {
 
     const sellers = await Promise.all((sellersResult.data ?? []).map(async (row) => {
       const [image, certificate, gallery] = await Promise.all([
-        row.image_path ? admin.storage.from("mineral-images").createSignedUrl(row.image_path, 3600) : null,
-        row.stone_certificate_path ? admin.storage.from("stone-certificates").createSignedUrl(row.stone_certificate_path, 3600) : null,
+        row.image_path ? admin.storage.from("produce-images").createSignedUrl(row.image_path, 3600) : null,
+        row.product_certificate_path ? admin.storage.from("product-certificates").createSignedUrl(row.product_certificate_path, 3600) : null,
         Array.isArray(row.image_gallery_paths)
-          ? Promise.all(row.image_gallery_paths.map((path: string) => admin.storage.from("mineral-images").createSignedUrl(path, 3600)))
+          ? Promise.all(row.image_gallery_paths.map((path: string) => admin.storage.from("produce-images").createSignedUrl(path, 3600)))
           : Promise.resolve([]),
       ]);
       const galleryError = gallery.find((result) => result.error)?.error;
@@ -30,7 +30,7 @@ export async function GET(request: Request) {
         ...safeRow,
         ...(staff ? {} : { email, phone }),
         signed_image_url: image?.data?.signedUrl ?? "",
-        signed_stone_certificate_url: certificate?.data?.signedUrl ?? "",
+        signed_product_certificate_url: certificate?.data?.signedUrl ?? "",
         signed_image_gallery_urls: gallery.map((result) => result.data?.signedUrl ?? ""),
       };
     }));

@@ -45,7 +45,7 @@ begin
       from public.marketplace_settings as settings
       where settings.id = true;
     if fee_rate is null then
-      raise exception 'Mineral listing fee settings are unavailable'
+      raise exception 'Produce listing fee settings are unavailable'
         using errcode = '23514';
     end if;
   else

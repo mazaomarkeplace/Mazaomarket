@@ -1,7 +1,7 @@
 alter table public.marketplace_private_offers
-  add column if not exists certificate_path text,
-  add column if not exists certificate_file_name text,
-  add column if not exists certificate_content_type text,
+  add column if not exists product_certificate_path text,
+  add column if not exists product_certificate_file_name text,
+  add column if not exists product_certificate_content_type text,
   add column if not exists decline_reason text,
   add column if not exists decline_explanation text,
   add column if not exists declined_at timestamptz;

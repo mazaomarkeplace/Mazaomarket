@@ -7,8 +7,8 @@ import { getWebsiteAccountId } from "@/lib/website-session";
 type DraftKind = "seller" | "buyer";
 
 const allowedFields: Record<DraftKind, Set<string>> = {
-  seller: new Set(["mineral", "color", "comment", "listing_type", "weight", "unit", "smallest_stone_weight", "largest_stone_weight", "stone_weight_unit", "price", "currency", "seller", "country", "region", "district", "street", "email", "phone", "image_gallery_paths"]),
-  buyer: new Set(["mineral", "weight", "unit", "color", "shape", "quality", "offer", "currency", "buyer", "location", "email", "phone"]),
+  seller: new Set(["produce", "color", "comment", "listing_type", "weight", "unit", "smallest_package_weight", "largest_package_weight", "package_weight_unit", "price", "currency", "seller", "country", "region", "district", "street", "email", "phone", "image_gallery_paths"]),
+  buyer: new Set(["produce", "weight", "unit", "color", "shape", "quality", "offer", "currency", "buyer", "location", "email", "phone"]),
 };
 
 function getKind(value: unknown): DraftKind | null {
@@ -36,9 +36,9 @@ function getPayload(kind: DraftKind, value: unknown) {
 
 async function withImageUrl(admin: ReturnType<typeof createSupabaseAdminClient>, draft: { kind: DraftKind; payload: unknown; image_path: string | null; image_gallery_paths?: string[]; updated_at: string }) {
   const [imageResult, galleryResults] = await Promise.all([
-    draft.image_path ? admin.storage.from("mineral-images").createSignedUrl(draft.image_path, 3600) : Promise.resolve({ data: null, error: null }),
+    draft.image_path ? admin.storage.from("produce-images").createSignedUrl(draft.image_path, 3600) : Promise.resolve({ data: null, error: null }),
     Array.isArray(draft.image_gallery_paths)
-      ? Promise.all(draft.image_gallery_paths.map((path) => admin.storage.from("mineral-images").createSignedUrl(path, 3600)))
+      ? Promise.all(draft.image_gallery_paths.map((path) => admin.storage.from("produce-images").createSignedUrl(path, 3600)))
       : Promise.resolve([]),
   ]);
   if (imageResult.error) throw imageResult.error;
@@ -116,7 +116,7 @@ export async function PUT(request: Request) {
     const image = Buffer.from(match[1], "base64");
     if (image.length > 5 * 1024 * 1024) return NextResponse.json({ error: "Choose a JPG photo under 5 MB." }, { status: 400 });
     const primaryPath = `${accountId}/drafts/seller/${randomUUID()}.jpg`;
-    const { error } = await admin.storage.from("mineral-images").upload(primaryPath, image, { contentType: "image/jpeg" });
+    const { error } = await admin.storage.from("produce-images").upload(primaryPath, image, { contentType: "image/jpeg" });
     if (error) return NextResponse.json({ error: "The draft photo could not be saved." }, { status: 503 });
     imagePath = primaryPath;
     uploadedPaths.push(primaryPath);
@@ -124,18 +124,18 @@ export async function PUT(request: Request) {
   for (const rawImage of galleryImageData as string[]) {
     const match = /^data:image\/jpeg;base64,([A-Za-z\d+/=]+)$/.exec(rawImage);
     if (!match || match[1].length > 7_000_000) {
-      if (uploadedPaths.length) await admin.storage.from("mineral-images").remove(uploadedPaths);
+      if (uploadedPaths.length) await admin.storage.from("produce-images").remove(uploadedPaths);
       return NextResponse.json({ error: "Choose PNG or JPG additional photos under 5 MB each." }, { status: 400 });
     }
     const image = Buffer.from(match[1], "base64");
     if (image.length > 5 * 1024 * 1024) {
-      if (uploadedPaths.length) await admin.storage.from("mineral-images").remove(uploadedPaths);
+      if (uploadedPaths.length) await admin.storage.from("produce-images").remove(uploadedPaths);
       return NextResponse.json({ error: "Choose PNG or JPG additional photos under 5 MB each." }, { status: 400 });
     }
     const galleryPath = `${accountId}/drafts/seller/${randomUUID()}.jpg`;
-    const { error } = await admin.storage.from("mineral-images").upload(galleryPath, image, { contentType: "image/jpeg" });
+    const { error } = await admin.storage.from("produce-images").upload(galleryPath, image, { contentType: "image/jpeg" });
     if (error) {
-      if (uploadedPaths.length) await admin.storage.from("mineral-images").remove(uploadedPaths);
+      if (uploadedPaths.length) await admin.storage.from("produce-images").remove(uploadedPaths);
       return NextResponse.json({ error: "An additional draft photo could not be saved." }, { status: 503 });
     }
     uploadedPaths.push(galleryPath);
@@ -153,12 +153,12 @@ export async function PUT(request: Request) {
     .select("kind, payload, image_path, image_gallery_paths, updated_at")
     .single();
   if (error || !data) {
-    if (uploadedPaths.length) await admin.storage.from("mineral-images").remove(uploadedPaths);
+    if (uploadedPaths.length) await admin.storage.from("produce-images").remove(uploadedPaths);
     return NextResponse.json({ error: "Could not save your draft." }, { status: 503 });
   }
-  if (uploadedPaths.includes(imagePath ?? "") && current?.image_path) await admin.storage.from("mineral-images").remove([current.image_path]);
+  if (uploadedPaths.includes(imagePath ?? "") && current?.image_path) await admin.storage.from("produce-images").remove([current.image_path]);
   const removedDraftGalleryPaths = (current?.image_gallery_paths ?? []).filter((path: string) => path.startsWith(`${accountId}/drafts/seller/`) && !imageGalleryPaths.includes(path));
-  if (removedDraftGalleryPaths.length) await admin.storage.from("mineral-images").remove(removedDraftGalleryPaths);
+  if (removedDraftGalleryPaths.length) await admin.storage.from("produce-images").remove(removedDraftGalleryPaths);
   return NextResponse.json({ draft: await withImageUrl(admin, data as { kind: DraftKind; payload: unknown; image_path: string | null; image_gallery_paths?: string[]; updated_at: string }) }, { headers: { "Cache-Control": "no-store" } });
 }
 
@@ -188,10 +188,10 @@ export async function DELETE(request: Request) {
     .eq("website_user_id", accountId)
     .eq("kind", kind);
   if (error) return NextResponse.json({ error: "Could not clear the saved draft." }, { status: 503 });
-  if (draft?.image_path) await admin.storage.from("mineral-images").remove([draft.image_path]);
+  if (draft?.image_path) await admin.storage.from("produce-images").remove([draft.image_path]);
   const draftGalleryPaths = Array.isArray(draft?.image_gallery_paths)
     ? draft.image_gallery_paths.filter((path: string) => path.startsWith(`${accountId}/drafts/seller/`))
     : [];
-  if (draftGalleryPaths.length) await admin.storage.from("mineral-images").remove(draftGalleryPaths);
+  if (draftGalleryPaths.length) await admin.storage.from("produce-images").remove(draftGalleryPaths);
   return NextResponse.json({ cleared: true });
 }

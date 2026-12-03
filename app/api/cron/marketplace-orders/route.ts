@@ -30,7 +30,7 @@ export async function GET(request: Request) {
 
     const offerClaimCutoff = new Date(Date.now() - 10 * 60 * 1000).toISOString();
     const { data: pendingPrivateOffers, error: pendingPrivateOffersError } = await admin.from("marketplace_private_offers")
-      .select("id, thread_id, mineral_name, total_price, currency")
+      .select("id, thread_id, produce_name, total_price, currency")
       .eq("status", "pending")
       .is("buyer_offer_email_sent_at", null)
       .or(`buyer_offer_email_claimed_at.is.null,buyer_offer_email_claimed_at.lt.${offerClaimCutoff}`)
@@ -73,7 +73,7 @@ export async function GET(request: Request) {
         await sendGmailEmail({
           to: buyer.email,
           subject: `New private produce offer from ${seller?.username ?? "a Mazaomarket seller"}`,
-          text: `Hello ${buyer.display_name ?? "buyer"},\n\n${seller?.username ?? "A seller"} has sent you a private offer for ${offer.mineral_name}. The total price is ${offer.currency} ${Number(offer.total_price).toLocaleString()}.\n\nSign in to review the product details and quality certificate (if provided), then accept or decline the offer. Accepting does not charge you; you will still confirm checkout details and submit payment proof for admin verification.\n\n${signInUrl.toString()}\n\nMazaomarket`,
+          text: `Hello ${buyer.display_name ?? "buyer"},\n\n${seller?.username ?? "A seller"} has sent you a private offer for ${offer.produce_name}. The total price is ${offer.currency} ${Number(offer.total_price).toLocaleString()}.\n\nSign in to review the product details and quality certificate (if provided), then accept or decline the offer. Accepting does not charge you; you will still confirm checkout details and submit payment proof for admin verification.\n\n${signInUrl.toString()}\n\nMazaomarket`,
         });
         const { error: sentUpdateError } = await admin.from("marketplace_private_offers")
           .update({
@@ -102,7 +102,7 @@ export async function GET(request: Request) {
     emailFailures += availabilityNotifications.emailFailures;
 
     const { data: expiredAvailabilityItems, error: expiredAvailabilityError } = await admin.from("marketplace_order_items")
-      .select("id, seller_email, mineral_name, order:marketplace_orders!inner(control_number, seller_response_deadline)")
+      .select("id, seller_email, produce_name, order:marketplace_orders!inner(control_number, seller_response_deadline)")
       .eq("status", "expired")
       .not("availability_expired_at", "is", null)
       .is("seller_availability_timeout_email_sent_at", null)
@@ -117,7 +117,7 @@ export async function GET(request: Request) {
         await sendGmailEmail({
           to: item.seller_email,
           subject: `Availability request expired for order ${order.control_number}`,
-          text: `The availability response deadline (${responseDeadline} Tanzania time) passed for ${item.mineral_name} in order ${order.control_number}. This order item was cancelled for the buyer, and the listing has been released back to the public market for other buyers.\n\nMazaomarket`,
+          text: `The availability response deadline (${responseDeadline} Tanzania time) passed for ${item.produce_name} in order ${order.control_number}. This order item was cancelled for the buyer, and the listing has been released back to the public market for other buyers.\n\nMazaomarket`,
         });
         const { error } = await admin.from("marketplace_order_items")
           .update({ seller_availability_timeout_email_sent_at: new Date().toISOString() })
@@ -133,12 +133,12 @@ export async function GET(request: Request) {
 
     const [sellerUnavailableBuyerItems, sellerTimeoutBuyerItems] = await Promise.all([
       admin.from("marketplace_order_items")
-        .select("id, status, mineral_name, availability_expired_at, order:marketplace_orders!inner(control_number, buyer_email, buyer_name, payment_status)")
+        .select("id, status, produce_name, availability_expired_at, order:marketplace_orders!inner(control_number, buyer_email, buyer_name, payment_status)")
         .eq("status", "unavailable")
         .is("buyer_availability_result_email_sent_at", null)
         .limit(20),
       admin.from("marketplace_order_items")
-        .select("id, status, mineral_name, availability_expired_at, order:marketplace_orders!inner(control_number, buyer_email, buyer_name, payment_status)")
+        .select("id, status, produce_name, availability_expired_at, order:marketplace_orders!inner(control_number, buyer_email, buyer_name, payment_status)")
         .eq("status", "expired")
         .not("availability_expired_at", "is", null)
         .is("buyer_availability_result_email_sent_at", null)
@@ -181,7 +181,7 @@ export async function GET(request: Request) {
       try {
         await sendGmailEmail({
           to: order.buyer_email,
-          subject: `Availability update for ${item.mineral_name} · order ${order.control_number}`,
+          subject: `Availability update for ${item.produce_name} · order ${order.control_number}`,
           text: `Hello ${order.buyer_name},\n\n${statusText}\n\nNo payment is due for this item. ${orderNextStep}\n\nView your order history in My orders.\n\nMazaomarket`,
         });
         const { error: sentUpdateError } = await admin.from("marketplace_order_items")
@@ -290,7 +290,7 @@ export async function GET(request: Request) {
     }
 
     const { data: dispatchItems, error: dispatchError } = await admin.from("marketplace_order_items")
-      .select("id, seller_email, mineral_name, weight, unit, seller_amount, currency, order:marketplace_orders!inner(control_number, buyer_name, buyer_phone, delivery_country, delivery_region, delivery_district, delivery_address)")
+      .select("id, seller_email, produce_name, weight, unit, seller_amount, currency, order:marketplace_orders!inner(control_number, buyer_name, buyer_phone, delivery_country, delivery_region, delivery_district, delivery_address)")
       .eq("status", "paid").is("dispatch_email_sent_at", null).limit(5);
     if (dispatchError) throw dispatchError;
     for (const item of dispatchItems ?? []) {
@@ -299,7 +299,7 @@ export async function GET(request: Request) {
         await sendGmailEmail({
           to: item.seller_email,
           subject: `Payment verified: dispatch order ${order.control_number}`,
-          text: `Payment for order ${order.control_number} is verified. Dispatch ${item.mineral_name} (${item.weight} ${item.unit}) and record courier tracking in My orders.\n\nBuyer: ${order.buyer_name}\nPhone: ${order.buyer_phone}\nDelivery: ${order.delivery_address}, ${order.delivery_district}, ${order.delivery_region}, ${order.delivery_country}\nSeller payout (excluding Mazaomarket fee): ${item.currency} ${Number(item.seller_amount).toLocaleString()}\n\nThe buyer email is intentionally not included. Sign in at ${getPublicAppUrl()}.`,
+          text: `Payment for order ${order.control_number} is verified. Dispatch ${item.produce_name} (${item.weight} ${item.unit}) and record courier tracking in My orders.\n\nBuyer: ${order.buyer_name}\nPhone: ${order.buyer_phone}\nDelivery: ${order.delivery_address}, ${order.delivery_district}, ${order.delivery_region}, ${order.delivery_country}\nSeller payout (excluding Mazaomarket fee): ${item.currency} ${Number(item.seller_amount).toLocaleString()}\n\nThe buyer email is intentionally not included. Sign in at ${getPublicAppUrl()}.`,
         });
         const { error } = await admin.from("marketplace_order_items")
           .update({ dispatch_email_sent_at: new Date().toISOString() }).eq("id", item.id).is("dispatch_email_sent_at", null);

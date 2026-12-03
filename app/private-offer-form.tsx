@@ -5,7 +5,8 @@ import { FormEvent, useState } from "react";
 import { calculateListingPrice } from "@/lib/listing-pricing";
 
 type Currency = "TZS" | "USD";
-type Unit = "kg" | "tons";
+type Unit = "kg" | "tons" | "bags";
+type Processing = "Processed" | "Unprocessed";
 
 export type PrivateOfferDetails = {
   requestId: number;
@@ -18,15 +19,15 @@ export type PrivateOfferDetails = {
 };
 
 export type FinalizedOfferDetails = {
-  mineralName: string;
+  produceName: string;
   listingType: "single" | "batch";
   weight: number;
   unit: Unit;
-  smallestStoneWeight: number | null;
-  largestStoneWeight: number | null;
-  stoneWeightUnit: string | null;
+  smallestPackageWeight: number | null;
+  largestPackageWeight: number | null;
+  packageWeightUnit: string | null;
   color: string;
-  shape: string;
+  shape: Processing;
   quality: string;
   country: string;
   region: string;
@@ -46,7 +47,7 @@ async function encodeCertificate(file: File) {
   return { data: `data:${file.type};base64,${btoa(binary)}`, name: file.name.slice(0, 180), type: file.type };
 }
 
-async function encodeMineralPhoto(file: File) {
+async function encodeProducePhoto(file: File) {
   if (file.size > 5 * 1024 * 1024 || !["image/jpeg", "image/png"].includes(file.type)) {
     throw new Error("Choose a JPG or PNG product photo smaller than 5 MB.");
   }
@@ -93,15 +94,15 @@ export function FinalizePrivateOfferForm({
     const values = new FormData(event.currentTarget);
     onSubmit({
       action: "confirm_offer",
-      mineralName: String(values.get("mineralName") ?? ""),
+      produceName: String(values.get("produceName") ?? ""),
       listingType,
       weight: Number(values.get("weight")),
       unit: String(values.get("unit") ?? ""),
-      smallestStoneWeight: listingType === "batch" ? Number(values.get("smallestStoneWeight")) : null,
-      largestStoneWeight: listingType === "batch" ? Number(values.get("largestStoneWeight")) : null,
-      stoneWeightUnit: listingType === "batch" ? String(values.get("stoneWeightUnit") ?? "") : null,
+      smallestPackageWeight: listingType === "batch" ? Number(values.get("smallestPackageWeight")) : null,
+      largestPackageWeight: listingType === "batch" ? Number(values.get("largestPackageWeight")) : null,
+      packageWeightUnit: listingType === "batch" ? String(values.get("packageWeightUnit") ?? "") : null,
       color: String(values.get("color") ?? ""),
-      shape: String(values.get("shape") ?? ""),
+      shape: String(values.get("shape") ?? "Unprocessed") as Processing,
       quality: String(values.get("quality") ?? "").trim() || "Not specified",
       country: String(values.get("country") ?? ""),
       region: String(values.get("region") ?? ""),
@@ -109,21 +110,21 @@ export function FinalizePrivateOfferForm({
     });
   };
   return <form className="account-form private-offer-form" onSubmit={submit}>
-    <label>Product name<input name="mineralName" required maxLength={120} defaultValue={offer.mineralName} /></label>
+    <label>Product name<input name="produceName" required maxLength={120} defaultValue={offer.produceName} /></label>
     <div className="form-row">
       <label>Listing type<select value={listingType} onChange={(event) => setListingType(event.target.value as "single" | "batch")}><option value="single">Single lot</option><option value="batch">Bulk lot</option></select></label>
       <label>Total quantity<input name="weight" type="number" min="0.001" step="any" required defaultValue={offer.weight} /></label>
-      <label>Unit<select name="unit" defaultValue={offer.unit}><option value="kg">Kilograms</option><option value="tons">Tons</option></select></label>
+      <label>Unit<select name="unit" defaultValue={offer.unit}><option value="kg">Kilograms</option><option value="tons">Tons</option><option value="bags">Bags</option></select></label>
     </div>
     {listingType === "batch" && <div className="form-row">
-      <label>Smallest package weight (kg)<input name="smallestStoneWeight" type="number" min="0.001" step="any" required defaultValue={offer.smallestStoneWeight ?? ""} /></label>
-      <label>Largest package weight (kg)<input name="largestStoneWeight" type="number" min="0.001" step="any" required defaultValue={offer.largestStoneWeight ?? ""} /></label>
-      <input type="hidden" name="stoneWeightUnit" value="kg" />
+      <label>Smallest package weight (kg)<input name="smallestPackageWeight" type="number" min="0.001" step="any" required defaultValue={offer.smallestPackageWeight ?? ""} /></label>
+      <label>Largest package weight (kg)<input name="largestPackageWeight" type="number" min="0.001" step="any" required defaultValue={offer.largestPackageWeight ?? ""} /></label>
+      <input type="hidden" name="packageWeightUnit" value="kg" />
     </div>}
     <div className="form-row">
       <label>Variety (optional)<input name="color" maxLength={100} defaultValue={offer.color} /></label>
       <label>Grade (optional)<input name="quality" maxLength={200} defaultValue={offer.quality === "Not specified" ? "" : offer.quality} /></label>
-      <input type="hidden" name="shape" value="Uncut" />
+      <label>Processing<select name="shape" defaultValue={offer.shape}><option value="Unprocessed">Unprocessed</option><option value="Processed">Processed</option></select></label>
     </div>
     <div className="form-row">
       <label>Country<input name="country" required maxLength={100} defaultValue={offer.country} /></label>
@@ -161,7 +162,7 @@ export default function PrivateOfferForm({
     setPreparingPhoto(true);
     setPhotoError("");
     try {
-      const imageData = await encodeMineralPhoto(photo);
+      const imageData = await encodeProducePhoto(photo);
       const certificate = values.get("certificate");
       const certificateData = certificate instanceof File && certificate.size > 0
         ? await encodeCertificate(certificate)
@@ -171,13 +172,13 @@ export default function PrivateOfferForm({
         requestId,
         threadId,
         availabilityConfirmed: values.get("availabilityConfirmed") === "on",
-        mineralName: String(values.get("mineralName") ?? ""),
+        produceName: String(values.get("produceName") ?? ""),
         listingType,
         weight: Number(values.get("weight")),
         unit: String(values.get("unit") ?? ""),
-        smallestStoneWeight: listingType === "batch" ? Number(values.get("smallestStoneWeight")) : null,
-        largestStoneWeight: listingType === "batch" ? Number(values.get("largestStoneWeight")) : null,
-        stoneWeightUnit: listingType === "batch" ? String(values.get("stoneWeightUnit") ?? "") : null,
+        smallestPackageWeight: listingType === "batch" ? Number(values.get("smallestPackageWeight")) : null,
+        largestPackageWeight: listingType === "batch" ? Number(values.get("largestPackageWeight")) : null,
+        packageWeightUnit: listingType === "batch" ? String(values.get("packageWeightUnit") ?? "") : null,
         color: String(values.get("color") ?? ""),
         shape: String(values.get("shape") ?? ""),
         quality: String(values.get("quality") ?? "").trim() || "Not specified",
@@ -207,21 +208,21 @@ export default function PrivateOfferForm({
 
   return (
     <form className="account-form private-offer-form" onSubmit={submit}>
-      <label>Product name<input name="mineralName" required maxLength={120} /></label>
+      <label>Product name<input name="produceName" required maxLength={120} /></label>
       <div className="form-row">
         <label>Listing type<select value={listingType} onChange={(event) => setListingType(event.target.value as "single" | "batch")}><option value="single">Single lot</option><option value="batch">Bulk lot</option></select></label>
         <label>Total quantity<input name="weight" type="number" min="0.001" step="any" required /></label>
-        <label>Unit<select name="unit" defaultValue="kg"><option value="kg">Kilograms</option><option value="tons">Tons</option></select></label>
+        <label>Unit<select name="unit" defaultValue="kg"><option value="kg">Kilograms</option><option value="tons">Tons</option><option value="bags">Bags</option></select></label>
       </div>
       {listingType === "batch" && <div className="form-row">
-        <label>Smallest package weight (kg)<input name="smallestStoneWeight" type="number" min="0.001" step="any" required /></label>
-        <label>Largest package weight (kg)<input name="largestStoneWeight" type="number" min="0.001" step="any" required /></label>
-        <input type="hidden" name="stoneWeightUnit" value="kg" />
+        <label>Smallest package weight (kg)<input name="smallestPackageWeight" type="number" min="0.001" step="any" required /></label>
+        <label>Largest package weight (kg)<input name="largestPackageWeight" type="number" min="0.001" step="any" required /></label>
+        <input type="hidden" name="packageWeightUnit" value="kg" />
       </div>}
       <div className="form-row">
         <label>Variety (optional)<input name="color" maxLength={100} /></label>
         <label>Grade (optional)<input name="quality" maxLength={200} /></label>
-        <input type="hidden" name="shape" value="Uncut" />
+        <label>Processing<select name="shape" defaultValue="Unprocessed"><option value="Unprocessed">Unprocessed</option><option value="Processed">Processed</option></select></label>
       </div>
       <div className="form-row">
         <label>Country<input name="country" required maxLength={100} /></label>
