@@ -40,7 +40,7 @@ export default function WelcomeHero({
 }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [rotationPaused, setRotationPaused] = useState(false);
-  const [previewActionTrackSize, setPreviewActionTrackSize] = useState<{ width: number; height: number; viewportWidth: number } | null>(null);
+  const [previewActionTrackSize, setPreviewActionTrackSize] = useState<{ width: number; height: number } | null>(null);
   const heroRef = useRef<HTMLElement>(null);
   const slides = settings.slides;
   const activeSlide = slides.length > 0 ? slides[activeIndex % slides.length] : undefined;
@@ -175,11 +175,9 @@ export default function WelcomeHero({
             : Math.max(360, Math.min(470, window.innerWidth * 0.39));
       const liveCopyHeight = liveHeroHeight - (mobileViewport ? 110 : horizontalInset * 2);
       setPreviewActionTrackSize((current) =>
-        current?.width === liveCopyWidth
-          && current.height === liveCopyHeight
-          && current.viewportWidth === viewportWidth
+        current?.width === liveCopyWidth && current.height === liveCopyHeight
           ? current
-          : { width: liveCopyWidth, height: liveCopyHeight, viewportWidth },
+          : { width: liveCopyWidth, height: liveCopyHeight },
       );
     };
 
@@ -194,25 +192,13 @@ export default function WelcomeHero({
     };
   }, [preview, previewMobile, settings.heightMode]);
 
-  const previewHeroStyle = preview
-    && !previewMobile
-    && previewActionTrackSize
-    && previewActionTrackSize.viewportWidth > 650
-    ? {
-        ...style,
-        width: `${previewActionTrackSize.viewportWidth}px`,
-        maxWidth: "none",
-        marginLeft: `calc(50% - ${previewActionTrackSize.viewportWidth / 2}px)`,
-      }
-    : style;
-
   return <section
     ref={heroRef}
     className={`market-welcome-hero${slides.length > 0 ? " has-slides" : ""}${preview ? " is-preview" : ""}${previewMobile ? " is-preview-mobile" : ""}`}
     data-height-mode={settings.heightMode}
     data-transition={settings.transition}
     aria-labelledby={preview ? undefined : "market-welcome-heading"}
-    style={previewHeroStyle}
+    style={style}
   >
     {slides.length > 0 && <div className="market-welcome-slides" aria-hidden="true">
       {slides.map((slide, index) => slide.url && <div
