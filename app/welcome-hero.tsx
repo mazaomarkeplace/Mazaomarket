@@ -40,7 +40,12 @@ export default function WelcomeHero({
 }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [rotationPaused, setRotationPaused] = useState(false);
-  const [previewActionTrackSize, setPreviewActionTrackSize] = useState<{ width: number; height: number } | null>(null);
+  const [previewActionTrackSize, setPreviewActionTrackSize] = useState<{
+    width: number;
+    height: number;
+    viewportWidth: number;
+    heroHeight: number;
+  } | null>(null);
   const heroRef = useRef<HTMLElement>(null);
   const slides = settings.slides;
   const activeSlide = slides.length > 0 ? slides[activeIndex % slides.length] : undefined;
@@ -150,7 +155,12 @@ export default function WelcomeHero({
 
     const hero = heroRef.current;
     const copy = hero?.querySelector<HTMLElement>(".market-welcome-copy");
-    if (!hero || !copy) return;
+    const stage = hero?.closest<HTMLElement>(".admin-welcome-hero-preview");
+    if (!hero || !copy || !stage) return;
+
+    const originalStagePosition = stage.style.position;
+    const originalStageHeight = stage.style.height;
+    let fullWidthStage = false;
 
     const updateActionTrackSize = () => {
       const viewportWidth = document.documentElement.clientWidth;
@@ -174,10 +184,26 @@ export default function WelcomeHero({
             ? 464
             : Math.max(360, Math.min(470, window.innerWidth * 0.39));
       const liveCopyHeight = liveHeroHeight - (mobileViewport ? 110 : horizontalInset * 2);
+      if (viewportWidth > 650) {
+        stage.style.position = "relative";
+        stage.style.height = `${liveHeroHeight}px`;
+        fullWidthStage = true;
+      } else if (fullWidthStage) {
+        stage.style.position = originalStagePosition;
+        stage.style.height = originalStageHeight;
+        fullWidthStage = false;
+      }
       setPreviewActionTrackSize((current) =>
         current?.width === liveCopyWidth && current.height === liveCopyHeight
+          && current.viewportWidth === viewportWidth
+          && current.heroHeight === liveHeroHeight
           ? current
-          : { width: liveCopyWidth, height: liveCopyHeight },
+          : {
+              width: liveCopyWidth,
+              height: liveCopyHeight,
+              viewportWidth,
+              heroHeight: liveHeroHeight,
+            },
       );
     };
 
@@ -189,8 +215,28 @@ export default function WelcomeHero({
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", updateActionTrackSize);
+      if (fullWidthStage) {
+        stage.style.position = originalStagePosition;
+        stage.style.height = originalStageHeight;
+      }
     };
   }, [preview, previewMobile, settings.heightMode]);
+
+  const previewHeroStyle: CSSProperties & Record<`--welcome-${string}`, string | number> = preview
+    && !previewMobile
+    && previewActionTrackSize
+    && previewActionTrackSize.viewportWidth > 650
+    ? {
+        ...style,
+        position: "absolute",
+        top: 0,
+        left: "50%",
+        transform: "translateX(-50%)",
+        width: `${previewActionTrackSize.viewportWidth}px`,
+        height: `${previewActionTrackSize.heroHeight}px`,
+        maxWidth: "none",
+      }
+    : style;
 
   return <section
     ref={heroRef}
@@ -198,7 +244,7 @@ export default function WelcomeHero({
     data-height-mode={settings.heightMode}
     data-transition={settings.transition}
     aria-labelledby={preview ? undefined : "market-welcome-heading"}
-    style={style}
+    style={previewHeroStyle}
   >
     {slides.length > 0 && <div className="market-welcome-slides" aria-hidden="true">
       {slides.map((slide, index) => slide.url && <div
