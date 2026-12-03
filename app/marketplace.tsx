@@ -8,6 +8,7 @@ import { createPortal } from "react-dom";
 import type { Session } from "@supabase/supabase-js";
 
 import AdminMarketplaceOrders from "./admin-marketplace-orders";
+import AdminMarketplaceCardSettingsEditor from "./admin-marketplace-card-settings-editor";
 import AdminStaffManagement from "./admin-staff-management";
 import AdminWelcomeHeroEditor from "./admin-welcome-hero-editor";
 import BankInformationPanel from "./bank-information-panel";
@@ -29,12 +30,13 @@ import { MARKET_TIME_ZONE, type MarketHoursSchedule } from "@/lib/market-hours";
 import { isStaffPermission, STAFF_PERMISSION_OPTIONS, type StaffPermission } from "@/lib/staff-permissions";
 import type { SalesLedgerTrendReport } from "@/lib/ledger-report";
 import { parsePublicWelcomeHeroSettings, type WelcomeHeroSettings } from "@/lib/welcome-hero";
+import { DEFAULT_MARKETPLACE_CARD_APPEARANCE, getMarketplaceCardPositionProperties, getMarketplaceCardStyleProperties, parseMarketplaceCardAppearanceSettings, type MarketplaceCardAppearanceSettings } from "@/lib/marketplace-card-settings";
 
 type Unit = "kg" | "tons" | "bags";
 type PackageWeightUnit = "kg";
 type ListingType = "single" | "batch";
 type Currency = "TZS" | "USD";
-type AdminPanel = "review" | "ledger" | "translations" | "homepage" | "accounts" | "subscriptions" | "listing-fee" | "market-hours" | "orders" | "delivery" | "order-time-limits" | "payment-instructions" | "user-guide" | "support" | "staff" | "staff-chat";
+type AdminPanel = "review" | "ledger" | "translations" | "homepage" | "accounts" | "subscriptions" | "listing-fee" | "market-hours" | "marketplace-cards" | "orders" | "delivery" | "order-time-limits" | "payment-instructions" | "user-guide" | "faq" | "support" | "staff" | "staff-chat";
 type HomepageHeadline = { id: string; main_phrase: string; accent_phrase: string };
 type SubmissionStatus = "pending" | "approved" | "rejected";
 type CertificateKind = "dealer" | "broker";
@@ -622,7 +624,7 @@ async function loadAdminTranslations(accessToken: string): Promise<TranslationPa
   return result.translations as TranslationPair[];
 }
 
-async function loadAdminSiteContent(accessToken: string): Promise<{ swahiliEnabled: boolean; headlineFontSize: number; sellerCardsPerColumn: number; buyerCardsPerColumn: number; accountCreationDisabled: boolean; nonAdminSignInDisabled: boolean; homepageAnnouncement: string; headlines: HomepageHeadline[]; welcomeHeroHidden: boolean; welcomeHeroSettings: WelcomeHeroSettings }> {
+async function loadAdminSiteContent(accessToken: string): Promise<{ swahiliEnabled: boolean; headlineFontSize: number; sellerCardsPerColumn: number; buyerCardsPerColumn: number; marketplaceCardAppearance: MarketplaceCardAppearanceSettings; accountCreationDisabled: boolean; nonAdminSignInDisabled: boolean; homepageAnnouncement: string; headlines: HomepageHeadline[]; welcomeHeroHidden: boolean; welcomeHeroSettings: WelcomeHeroSettings }> {
   const response = await fetch("/api/admin/site-content", {
     headers: { Authorization: `Bearer ${accessToken}` },
     cache: "no-store",
@@ -630,9 +632,10 @@ async function loadAdminSiteContent(accessToken: string): Promise<{ swahiliEnabl
   const result = await response.json();
   if (!response.ok) throw new Error(result.error ?? "Could not load homepage and language settings.");
   const welcomeHeroSettings = parsePublicWelcomeHeroSettings(result.welcomeHeroSettings);
+  const marketplaceCardAppearance = parseMarketplaceCardAppearanceSettings(result.marketplaceCardAppearance);
   if (typeof result.swahiliEnabled !== "boolean" || typeof result.accountCreationDisabled !== "boolean" || typeof result.nonAdminSignInDisabled !== "boolean" || typeof result.homepageAnnouncement !== "string" || typeof result.welcomeHeroHidden !== "boolean" || !welcomeHeroSettings || !Number.isInteger(result.headlineFontSize) ||
     result.headlineFontSize < 24 || result.headlineFontSize > 72 || !Number.isSafeInteger(result.sellerCardsPerColumn) || result.sellerCardsPerColumn < 1 ||
-    !Number.isSafeInteger(result.buyerCardsPerColumn) || result.buyerCardsPerColumn < 1 || !Array.isArray(result.headlines) ||
+    !Number.isSafeInteger(result.buyerCardsPerColumn) || result.buyerCardsPerColumn < 1 || !marketplaceCardAppearance || !Array.isArray(result.headlines) ||
     !result.headlines.every((headline: unknown) =>
       typeof headline === "object" && headline !== null &&
       "id" in headline && typeof headline.id === "string" &&
@@ -646,6 +649,7 @@ async function loadAdminSiteContent(accessToken: string): Promise<{ swahiliEnabl
     headlineFontSize: result.headlineFontSize,
     sellerCardsPerColumn: result.sellerCardsPerColumn,
     buyerCardsPerColumn: result.buyerCardsPerColumn,
+    marketplaceCardAppearance,
     accountCreationDisabled: result.accountCreationDisabled,
     nonAdminSignInDisabled: result.nonAdminSignInDisabled,
     homepageAnnouncement: result.homepageAnnouncement,
@@ -736,6 +740,7 @@ export default function Marketplace() {
   const [homepageHeadlineFontSizeInput, setHomepageHeadlineFontSizeInput] = useState("49");
   const [sellerCardsPerColumnInput, setSellerCardsPerColumnInput] = useState("4");
   const [buyerCardsPerColumnInput, setBuyerCardsPerColumnInput] = useState("4");
+  const [marketplaceCardAppearance, setMarketplaceCardAppearance] = useState(DEFAULT_MARKETPLACE_CARD_APPEARANCE);
   const homepageHeadlineWindowRef = useRef<HTMLDivElement>(null);
   const homepageHeadlineGroupRef = useRef<HTMLDivElement>(null);
   const [homepageHeadlineOverflowing, setHomepageHeadlineOverflowing] = useState(false);
@@ -1586,9 +1591,10 @@ export default function Marketplace() {
         const response = await fetch("/api/site-content", { cache: "no-store" });
         const result = await response.json();
         const nextWelcomeHeroSettings = parsePublicWelcomeHeroSettings(result.welcomeHeroSettings);
+        const nextMarketplaceCardAppearance = parseMarketplaceCardAppearanceSettings(result.marketplaceCardAppearance);
         if (!response.ok || typeof result.swahiliEnabled !== "boolean" || typeof result.accountCreationDisabled !== "boolean" || typeof result.nonAdminSignInDisabled !== "boolean" || typeof result.homepageAnnouncement !== "string" || typeof result.welcomeHeroHidden !== "boolean" || !nextWelcomeHeroSettings || !Number.isInteger(result.headlineFontSize) ||
           result.headlineFontSize < 24 || result.headlineFontSize > 72 || !Number.isSafeInteger(result.sellerCardsPerColumn) || result.sellerCardsPerColumn < 1 ||
-          !Number.isSafeInteger(result.buyerCardsPerColumn) || result.buyerCardsPerColumn < 1 || !Array.isArray(result.headlines)) {
+          !Number.isSafeInteger(result.buyerCardsPerColumn) || result.buyerCardsPerColumn < 1 || !nextMarketplaceCardAppearance || !Array.isArray(result.headlines)) {
           throw new Error(result.error ?? "Could not load homepage and language settings.");
         }
         if (!active) return;
@@ -1597,6 +1603,7 @@ export default function Marketplace() {
         setNonAdminSignInDisabled(Boolean(result.nonAdminSignInDisabled));
         setHomepageAnnouncement(typeof result.homepageAnnouncement === "string" ? result.homepageAnnouncement : "");
         setWelcomeHeroSettings(nextWelcomeHeroSettings);
+        setMarketplaceCardAppearance(nextMarketplaceCardAppearance);
         setWelcomeHeroHidden(result.welcomeHeroHidden);
         setHomepageHeadlineFontSize(result.headlineFontSize);
         setHomepageHeadlineFontSizeInput(String(result.headlineFontSize));
@@ -1911,6 +1918,7 @@ export default function Marketplace() {
                 setHomepageAnnouncement(siteContent.homepageAnnouncement);
                 if (!homepageAnnouncementDirty.current) setHomepageAnnouncementDraft(siteContent.homepageAnnouncement);
                 setWelcomeHeroSettings(siteContent.welcomeHeroSettings);
+                setMarketplaceCardAppearance(siteContent.marketplaceCardAppearance);
                 setWelcomeHeroHidden(siteContent.welcomeHeroHidden);
                 setHomepageHeadlineFontSize(siteContent.headlineFontSize);
                 setHomepageHeadlineFontSizeInput(String(siteContent.headlineFontSize));
@@ -2788,6 +2796,7 @@ export default function Marketplace() {
     if (!homepageAnnouncementDirty.current) setHomepageAnnouncementDraft(content.homepageAnnouncement);
     setHomepageHeadlineFontSize(content.headlineFontSize);
     setHomepageHeadlineFontSizeInput(String(content.headlineFontSize));
+    setMarketplaceCardAppearance(content.marketplaceCardAppearance);
     setSellerCardsPerColumn(content.sellerCardsPerColumn);
     setSellerCardsPerColumnInput(String(content.sellerCardsPerColumn));
     setBuyerCardsPerColumn(content.buyerCardsPerColumn);
@@ -2861,6 +2870,32 @@ export default function Marketplace() {
         setNotice(error instanceof Error ? error.message : `Could not save the ${kind} cards-per-column setting.`);
       }
     });
+  };
+  const saveMarketplaceCardAppearance = async (settings: MarketplaceCardAppearanceSettings) => {
+    let saved = false;
+    await withProgress("marketplace-card-appearance", async () => {
+      try {
+        const { data: { session }, error } = await getSupabaseBrowserClient().auth.getSession();
+        if (error) throw error;
+        if (!session) throw new Error("Admin session expired.");
+        const response = await fetch("/api/admin/site-content", {
+          method: "PATCH",
+          headers: { Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ marketplaceCardAppearance: settings }),
+        });
+        const result = await response.json();
+        const savedAppearance = parseMarketplaceCardAppearanceSettings(result.marketplaceCardAppearance);
+        if (!response.ok || !savedAppearance) {
+          throw new Error(result.error ?? "Could not save marketplace card settings.");
+        }
+        setMarketplaceCardAppearance(savedAppearance);
+        setNotice("Marketplace card design saved.");
+        saved = true;
+      } catch (error) {
+        setNotice(error instanceof Error ? error.message : "Could not save marketplace card settings.");
+      }
+    });
+    return saved;
   };
   const updateSwahiliAvailability = async (enabled: boolean) => {
     await withProgress("swahili-setting", async () => {
@@ -4238,24 +4273,31 @@ export default function Marketplace() {
                 <button className={activeAdminPanel === "accounts" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("accounts"); setAdminMenuOpen(false); }}>Accounts<span>{websiteAccounts.length}</span></button>
                 <button className={activeAdminPanel === "payment-instructions" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("payment-instructions"); setAdminMenuOpen(false); }}>Buyer payment instructions</button>
                 <button className={activeAdminPanel === "translations" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("translations"); setAdminMenuOpen(false); }}>English–Swahili translations</button>
-                <button className={activeAdminPanel === "user-guide" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("user-guide"); setAdminMenuOpen(false); }}>Buyer &amp; Seller Guide</button>
                 <button className={activeAdminPanel === "homepage" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("homepage"); setAdminMenuOpen(false); }}>Homepage display</button>
-                <button className={activeAdminPanel === "market-hours" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("market-hours"); setAdminMenuOpen(false); }}>Market hours</button>
+                <details className="admin-menu-settings" open={["market-hours", "marketplace-cards", "order-time-limits", "user-guide", "faq"].includes(activeAdminPanel ?? "")}>
+                  <summary>Settings</summary>
+                  <div className="admin-menu-settings-content">
+                    <button className={activeAdminPanel === "market-hours" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("market-hours"); setAdminMenuOpen(false); }}>Market hours</button>
+                    <button className={activeAdminPanel === "marketplace-cards" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("marketplace-cards"); setAdminMenuOpen(false); }}>Marketplace cards</button>
+                    <button className={activeAdminPanel === "order-time-limits" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("order-time-limits"); setAdminMenuOpen(false); }}>Order time limits</button>
+                    <button className={activeAdminPanel === "user-guide" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("user-guide"); setAdminMenuOpen(false); }}>User Guide</button>
+                    <button className={activeAdminPanel === "faq" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("faq"); setAdminMenuOpen(false); }}>FAQ editor</button>
+                    <div className="admin-menu-currency">
+                      <div><strong>US dollar currency</strong><span>{!currencySettingsLoaded ? "Loading currency settings…" : usdEnabled ? "USD and TSh are available." : "Only TSh is available."}</span></div>
+                      <button className={`admin-currency-switch${usdEnabled ? " is-on" : ""}`} type="button" role="switch" aria-checked={usdEnabled} aria-label="Allow US dollar currency" disabled={!currencySettingsLoaded || busyActions.has("currency-setting")} onClick={() => void updateUsdAvailability(!usdEnabled)}>
+                        <span />
+                      </button>
+                    </div>
+                  </div>
+                </details>
                 <button className={activeAdminPanel === "orders" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("orders"); setAdminMenuOpen(false); }}>Marketplace orders<span aria-label={`${marketplaceOrdersNeedingAction} orders needing admin action`}>{marketplaceOrdersNeedingAction}</span></button>
                 <button className={activeAdminPanel === "listing-fee" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("listing-fee"); setAdminMenuOpen(false); }}>New produce listing fee</button>
-                <button className={activeAdminPanel === "order-time-limits" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("order-time-limits"); setAdminMenuOpen(false); }}>Order time limits</button>
                 <button className={activeAdminPanel === "review" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("review"); setAdminMenuOpen(false); }}>Review submissions<span>{pendingSellers.length + pendingBuyers.length}</span></button>
                 <button className={activeAdminPanel === "subscriptions" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("subscriptions"); setAdminMenuOpen(false); void withProgress("subscription-refresh", async () => { try { await refreshAdminSubscriptions(); } catch (error) { setNotice(error instanceof Error ? error.message : "Could not load subscriptions."); } }); }}>Seller/buyer subscription<span>{pendingSubscriptions.length}</span></button>
                 <button className={activeAdminPanel === "ledger" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("ledger"); setAdminMenuOpen(false); }}>Seller price ledger</button>
                 <button className={activeAdminPanel === "staff" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("staff"); setAdminMenuOpen(false); }}>Staff Management</button>
                 <button className={activeAdminPanel === "staff-chat" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("staff-chat"); setAdminMenuOpen(false); }}>Staff messages{staffChatUnreadCount > 0 && <span className="staff-chat-unread-badge" aria-label={`${staffChatUnreadCount} unread staff messages`}>{staffChatUnreadCount}</span>}</button>
                 <button className={activeAdminPanel === "support" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("support"); setAdminMenuOpen(false); }}>Support inbox</button>
-                <div className="admin-menu-currency">
-                  <div><strong>US dollar currency</strong><span>{!currencySettingsLoaded ? "Loading currency settings…" : usdEnabled ? "USD and TSh are available." : "Only TSh is available."}</span></div>
-                  <button className={`admin-currency-switch${usdEnabled ? " is-on" : ""}`} type="button" role="switch" aria-checked={usdEnabled} aria-label="Allow US dollar currency" disabled={!currencySettingsLoaded || busyActions.has("currency-setting")} onClick={() => void updateUsdAvailability(!usdEnabled)}>
-                    <span />
-                  </button>
-                </div>
               </> : <>
                 <button className={activeAdminPanel === "staff-chat" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("staff-chat"); setAdminMenuOpen(false); }}>Chat with admin{staffChatUnreadCount > 0 && <span className="staff-chat-unread-badge" aria-label={`${staffChatUnreadCount} unread admin messages`}>{staffChatUnreadCount}</span>}</button>
                 <details className="admin-menu-role-details">
@@ -4762,24 +4804,6 @@ export default function Marketplace() {
             <button className="button button-dark" type="submit" disabled={!canAct || !siteContentLoaded || busyActions.has("homepage-headline-font-size") || Number(homepageHeadlineFontSizeInput) === homepageHeadlineFontSize}>{busyActions.has("homepage-headline-font-size") ? "Saving…" : "Save font size"}</button>
             <span>Choose from 24–72 px. On narrow screens, the headline scales down to fit.</span>
           </form>
-          <div className="admin-card-columns-settings">
-            <div className="admin-queue-heading"><div><span>MARKETPLACE LAYOUT</span><h3>Cards per column</h3></div></div>
-            <p className="admin-translation-help">Set seller and buyer panels independently. Each column displays the selected number of cards before continuing into the next column. The minimum is one card.</p>
-            <div className="admin-card-columns-forms">
-              <form className="admin-card-columns-form" onSubmit={(event) => void saveCardsPerColumn("seller", event)}>
-                <label className="field-label" htmlFor="admin-seller-cards-per-column">Seller cards per column
-                  <input className="text-input" id="admin-seller-cards-per-column" type="number" min={1} step={1} required value={sellerCardsPerColumnInput} onChange={(event) => setSellerCardsPerColumnInput(event.target.value)} />
-                </label>
-                <button className="button button-dark" type="submit" disabled={!canAct || !siteContentLoaded || busyActions.has("seller-cards-per-column") || Number(sellerCardsPerColumnInput) === sellerCardsPerColumn}>{busyActions.has("seller-cards-per-column") ? "Saving…" : "Save seller layout"}</button>
-              </form>
-              <form className="admin-card-columns-form" onSubmit={(event) => void saveCardsPerColumn("buyer", event)}>
-                <label className="field-label" htmlFor="admin-buyer-cards-per-column">Buyer cards per column
-                  <input className="text-input" id="admin-buyer-cards-per-column" type="number" min={1} step={1} required value={buyerCardsPerColumnInput} onChange={(event) => setBuyerCardsPerColumnInput(event.target.value)} />
-                </label>
-                <button className="button button-dark" type="submit" disabled={!canAct || !siteContentLoaded || busyActions.has("buyer-cards-per-column") || Number(buyerCardsPerColumnInput) === buyerCardsPerColumn}>{busyActions.has("buyer-cards-per-column") ? "Saving…" : "Save buyer layout"}</button>
-              </form>
-            </div>
-          </div>
           <form className="admin-homepage-headline-form" onSubmit={(event) => void saveHomepageHeadline(event)}>
             <label className="field-label">Regular phrase<input className="text-input" value={homepageHeadlineForm.mainPhrase} maxLength={120} placeholder="Find your next" onChange={(event) => setHomepageHeadlineForm((current) => ({ ...current, mainPhrase: event.target.value }))} /></label>
             <label className="field-label">Highlighted phrase<input className="text-input" value={homepageHeadlineForm.accentPhrase} maxLength={120} placeholder="good grains." onChange={(event) => setHomepageHeadlineForm((current) => ({ ...current, accentPhrase: event.target.value }))} /></label>
@@ -4787,6 +4811,36 @@ export default function Marketplace() {
           </form>
           {homepageHeadlines.length ? <div className="admin-homepage-headline-list">{homepageHeadlines.map((headline) => <article className="admin-homepage-headline-row" key={headline.id}><div><span>{headline.main_phrase}</span>{headline.main_phrase && headline.accent_phrase ? " " : ""}<em>{headline.accent_phrase}</em></div><button className="button button-danger" type="button" disabled={!canAct || busyActions.has(`homepage-headline-delete-${headline.id}`)} onClick={() => void deleteHomepageHeadline(headline)}>{busyActions.has(`homepage-headline-delete-${headline.id}`) ? "Deleting…" : "Delete"}</button></article>)}</div> : <p className="admin-empty">No homepage phrases have been saved.</p>}
           </div>}</StaffTaskClaim>
+        </section>}
+        {activeAdminPanel === "marketplace-cards" && role === "admin" && <section className="admin-marketplace-cards-panel" aria-labelledby="admin-marketplace-cards-heading">
+          <div className="admin-queue-heading"><div><span>MARKETPLACE DESIGN</span><h2 id="admin-marketplace-cards-heading">Seller and buyer cards</h2></div></div>
+          {siteContentLoaded
+            ? <>
+              <div className="admin-card-columns-settings">
+                <div className="admin-queue-heading"><div><span>MARKETPLACE LAYOUT</span><h3>Cards per column</h3></div></div>
+                <p className="admin-translation-help">Set seller and buyer panels independently. Each column displays the selected number of cards before continuing into the next column. The minimum is one card.</p>
+                <div className="admin-card-columns-forms">
+                  <form className="admin-card-columns-form" onSubmit={(event) => void saveCardsPerColumn("seller", event)}>
+                    <label className="field-label" htmlFor="admin-seller-cards-per-column">Seller cards per column
+                      <input className="text-input" id="admin-seller-cards-per-column" type="number" min={1} step={1} required value={sellerCardsPerColumnInput} onChange={(event) => setSellerCardsPerColumnInput(event.target.value)} />
+                    </label>
+                    <button className="button button-dark" type="submit" disabled={!siteContentLoaded || busyActions.has("seller-cards-per-column") || Number(sellerCardsPerColumnInput) === sellerCardsPerColumn}>{busyActions.has("seller-cards-per-column") ? "Saving…" : "Save seller layout"}</button>
+                  </form>
+                  <form className="admin-card-columns-form" onSubmit={(event) => void saveCardsPerColumn("buyer", event)}>
+                    <label className="field-label" htmlFor="admin-buyer-cards-per-column">Buyer cards per column
+                      <input className="text-input" id="admin-buyer-cards-per-column" type="number" min={1} step={1} required value={buyerCardsPerColumnInput} onChange={(event) => setBuyerCardsPerColumnInput(event.target.value)} />
+                    </label>
+                    <button className="button button-dark" type="submit" disabled={!siteContentLoaded || busyActions.has("buyer-cards-per-column") || Number(buyerCardsPerColumnInput) === buyerCardsPerColumn}>{busyActions.has("buyer-cards-per-column") ? "Saving…" : "Save buyer layout"}</button>
+                  </form>
+                </div>
+              </div>
+              <AdminMarketplaceCardSettingsEditor
+                savedSettings={marketplaceCardAppearance}
+                saving={busyActions.has("marketplace-card-appearance")}
+                onSave={saveMarketplaceCardAppearance}
+              />
+            </>
+            : <p className="admin-translation-help">Loading marketplace card settings…</p>}
         </section>}
         {activeAdminPanel === "accounts" && (role === "admin" || staffCan("accounts")) && <section className="admin-accounts" aria-labelledby="admin-accounts-heading">
           <div className="admin-queue-heading"><div><span>WEBSITE USERS</span><h2 id="admin-accounts-heading">Accounts</h2></div><strong>{websiteAccounts.length}</strong></div>
@@ -4909,7 +4963,8 @@ export default function Marketplace() {
         {activeAdminPanel === "staff" && role === "admin" && <AdminStaffManagement onNotice={setNotice} />}
         {activeAdminPanel === "order-time-limits" && role === "admin" && <AdminOrderTimeLimits onNotice={setNotice} />}
         {activeAdminPanel === "payment-instructions" && role === "admin" && <AdminPaymentInstructions onNotice={setNotice} />}
-        {activeAdminPanel === "user-guide" && role === "admin" && <AdminUserGuide onNotice={setNotice} />}
+        {activeAdminPanel === "user-guide" && role === "admin" && <AdminUserGuide section="guide" onNotice={setNotice} />}
+        {activeAdminPanel === "faq" && role === "admin" && <AdminUserGuide section="faq" onNotice={setNotice} />}
         {activeAdminPanel === "subscriptions" && role === "admin" && <section className="admin-subscriptions" aria-labelledby="admin-subscriptions-heading">
           <div className="admin-queue-heading"><div><span>SELLER AND BUYER ACCESS</span><h2 id="admin-subscriptions-heading">Seller/buyer subscription</h2></div><button className="button button-outline" type="button" disabled={busyActions.has("subscription-refresh")} onClick={() => void withProgress("subscription-refresh", async () => { try { await refreshAdminSubscriptions(); } catch (error) { setNotice(error instanceof Error ? error.message : "Could not refresh subscriptions."); } })}><RefreshCw size={14} /> Refresh</button></div>
           <p className="admin-subscription-help">Plans use 30-day months. Saving a duration that already exists updates its price; previous subscriptions keep their original price and duration.</p>
@@ -5016,7 +5071,7 @@ export default function Marketplace() {
             : "Reserved for a buyer";
           const isInCart = role === "user" && cartListingAccountId === userId && cartListingIds.has(listing.id);
           const hasImage = Boolean(listing.image) && !failedSellerImageIds.has(listing.id);
-          return <article className="seller-card" key={listing.id}>
+          return <article className="seller-card" key={listing.id} style={getMarketplaceCardStyleProperties(marketplaceCardAppearance.seller)}>
             <div className="seller-photo" style={{ backgroundColor: listing.accent }} role="group" aria-label={`${listing.produce} photos`}>
               {!hasImage && <Wheat size={38} strokeWidth={1.2} />}
               {hasImage && <Image className="seller-photo-image" src={listing.image} alt="" fill sizes="(max-width: 650px) 78vw, 320px" unoptimized onError={() => setFailedSellerImageIds((current) => new Set(current).add(listing.id))} />}
@@ -5025,12 +5080,12 @@ export default function Marketplace() {
               {Boolean(listing.image_gallery?.some(Boolean)) && <button className="seller-gallery-trigger" type="button" onClick={() => showSellerGallery(listing)}>View more images</button>}
             </div>
             <div className="seller-card-info">
-              <div className="seller-name-row"><div className="seller-name-color"><h3 data-no-translate>{listing.produce}</h3>{listing.color && <span className="seller-color-tag" title={`Variety: ${listing.color}`} data-no-translate>{listing.color}</span>}</div><span className="weight-tag" data-no-translate>{listing.listing_type === "batch" ? "Bulk lot · " : ""}{listing.weight} {listing.unit}</span></div>
-              <div className="seller-price-row"><div className="seller-price">{money(listing.price, listing.currency)}</div>{listing.comment && <span className="seller-comment" title={`Grade: ${listing.comment}`} data-no-translate>{listing.comment}</span>}</div>
-              <div className="seller-meta"><span data-no-translate>{listing.location}</span>{listing.product_certificate_path && <a className="seller-certificate-link" href={`/api/listing-certificate?id=${listing.id}`} target="_blank" rel="noreferrer" onClick={(event) => openProductCertificate(event, listing.id)}>See certificate</a>}</div>
+              <div className="seller-name-row"><div className="seller-name-color"><h3 className="marketplace-card-positioned" style={getMarketplaceCardPositionProperties(marketplaceCardAppearance.seller, "produceName")} data-no-translate>{listing.produce}</h3>{listing.color && <span className="seller-color-tag marketplace-card-positioned" style={getMarketplaceCardPositionProperties(marketplaceCardAppearance.seller, "variety")} title={`Variety: ${listing.color}`} data-no-translate>{listing.color}</span>}</div><span className="weight-tag marketplace-card-positioned" style={getMarketplaceCardPositionProperties(marketplaceCardAppearance.seller, "quantity")} data-no-translate>{listing.listing_type === "batch" ? "Bulk lot · " : ""}{listing.weight} {listing.unit}</span></div>
+              <div className="seller-price-row"><div className="seller-price marketplace-card-positioned" style={getMarketplaceCardPositionProperties(marketplaceCardAppearance.seller, "price")}>{money(listing.price, listing.currency)}</div>{listing.comment && <span className="seller-comment marketplace-card-positioned" style={getMarketplaceCardPositionProperties(marketplaceCardAppearance.seller, "grade")} title={`Grade: ${listing.comment}`} data-no-translate>{listing.comment}</span>}</div>
+              <div className="seller-meta"><span className="marketplace-card-positioned" style={getMarketplaceCardPositionProperties(marketplaceCardAppearance.seller, "location")} data-no-translate>{listing.location}</span>{listing.product_certificate_path && <a className="seller-certificate-link marketplace-card-positioned" style={getMarketplaceCardPositionProperties(marketplaceCardAppearance.seller, "certificate")} href={`/api/listing-certificate?id=${listing.id}`} target="_blank" rel="noreferrer" onClick={(event) => openProductCertificate(event, listing.id)}>See certificate</a>}</div>
               {isOwnListing
-                ? <span className="button button-dark add-to-cart-button own-post-label">Listed by you</span>
-                : <button className="button button-dark add-to-cart-button" type="button" disabled={isCheckoutUnavailable || isReserved || isInCart || !listing.website_account_seller || busyActions.has(`cart-add-${listing.id}`)} onClick={() => void addProduceToCart(listing)}>{busyActions.has(`cart-add-${listing.id}`) ? "Adding…" : isReserved || isCheckoutUnavailable ? "Temporarily unavailable" : isInCart ? "In your cart" : listing.website_account_seller ? "Add to cart" : "Checkout unavailable"}</button>}
+                ? <span className="button button-dark add-to-cart-button own-post-label marketplace-card-positioned" style={getMarketplaceCardPositionProperties(marketplaceCardAppearance.seller, "action")}>Listed by you</span>
+                : <button className="button button-dark add-to-cart-button marketplace-card-positioned" style={getMarketplaceCardPositionProperties(marketplaceCardAppearance.seller, "action")} type="button" disabled={isCheckoutUnavailable || isReserved || isInCart || !listing.website_account_seller || busyActions.has(`cart-add-${listing.id}`)} onClick={() => void addProduceToCart(listing)}>{busyActions.has(`cart-add-${listing.id}`) ? "Adding…" : isReserved || isCheckoutUnavailable ? "Temporarily unavailable" : isInCart ? "In your cart" : listing.website_account_seller ? "Add to cart" : "Checkout unavailable"}</button>}
             </div>
           </article>;
         })}{Array.from({ length: sellerEmptySlotCount }, (_, index) => <article className="seller-card seller-empty-card" key={`empty-seller-slot-${index}`} aria-label="Empty product listing space"><div className="seller-photo seller-empty-photo"><Plus size={18} aria-hidden="true" /></div><div className="seller-card-info seller-empty-info" /></article>)}</div>}
@@ -5040,15 +5095,15 @@ export default function Marketplace() {
       <section className="listing-section buyer-section" aria-labelledby="buyer-heading"><div className="section-head"><div className="section-title-wrap"><span className="section-index buyer-index">02</span><div><div className="section-kicker">MARKET DEMAND</div><div className="section-heading-line"><h2 id="buyer-heading">Buyer requests <span className="count-badge count-badge-light">{visibleBuyers.length}</span></h2><button className="produce-stats-trigger" type="button" aria-haspopup="dialog" onClick={(event) => openProduceStats("buyerRequests", event.currentTarget)}>Demand graph</button></div></div></div><div className="section-controls"><button className="button button-lime section-post" type="button" disabled={busyActions.has("open-buy")} onClick={() => void openListing("buy")}>{busyActions.has("open-buy") ? "Opening…" : <><Plus size={15} /> Post a request</>}</button><button className="round-control round-control-light" type="button" aria-label="Scroll buyer requests left" onClick={() => scrollRail(buyerRail.current, -1)}><ArrowLeft size={17} /></button><button className="round-control round-control-light" type="button" aria-label="Scroll buyer requests right" onClick={() => scrollRail(buyerRail.current, 1)}><ArrowRight size={17} /></button></div></div>
         {query && !visibleBuyers.length ? <div className="empty-search empty-search-dark">{`No requests match “${query}”.`}</div> : <div className="buyer-rail" ref={buyerRail} style={{ gridTemplateRows: `repeat(${buyerCardsPerColumn}, max-content)` }}>{visibleBuyers.map((request) => {
           const isOwnRequest = role === "user" && (request.is_own || request.user_id === userId);
-          return <article className="buyer-card" key={request.id}>
-            <div className="buyer-card-top"><span className="wanted-tag"><ArrowDownRight size={14} /> NEEDED</span><span className="buyer-location" data-no-translate>{request.location}</span></div>
-            <h3><span data-no-translate>{request.produce}</span></h3>
-            <div className="buyer-specs"><div><span>QUANTITY</span><strong data-no-translate>{request.weight} {request.unit}</strong></div>{request.color && <div><span>VARIETY</span><strong data-no-translate>{request.color}</strong></div>}{request.quality && request.quality !== "Not specified" && <div><span>GRADE</span><strong data-no-translate>{request.quality}</strong></div>}</div>
+          return <article className="buyer-card" key={request.id} style={getMarketplaceCardStyleProperties(marketplaceCardAppearance.buyer)}>
+            <div className="buyer-card-top"><span className="wanted-tag marketplace-card-positioned" style={getMarketplaceCardPositionProperties(marketplaceCardAppearance.buyer, "wantedLabel")}><ArrowDownRight size={14} /> NEEDED</span><span className="buyer-location marketplace-card-positioned" style={getMarketplaceCardPositionProperties(marketplaceCardAppearance.buyer, "location")} data-no-translate>{request.location}</span></div>
+            <h3><span className="marketplace-card-positioned" style={getMarketplaceCardPositionProperties(marketplaceCardAppearance.buyer, "produceName")} data-no-translate>{request.produce}</span></h3>
+            <div className="buyer-specs"><div><span className="marketplace-card-positioned" style={getMarketplaceCardPositionProperties(marketplaceCardAppearance.buyer, "quantityLabel")}>QUANTITY</span><strong className="marketplace-card-positioned" style={getMarketplaceCardPositionProperties(marketplaceCardAppearance.buyer, "quantityValue")} data-no-translate>{request.weight} {request.unit}</strong></div>{request.color && <div><span className="marketplace-card-positioned" style={getMarketplaceCardPositionProperties(marketplaceCardAppearance.buyer, "varietyLabel")}>VARIETY</span><strong className="marketplace-card-positioned" style={getMarketplaceCardPositionProperties(marketplaceCardAppearance.buyer, "varietyValue")} data-no-translate>{request.color}</strong></div>}{request.quality && request.quality !== "Not specified" && <div><span className="marketplace-card-positioned" style={getMarketplaceCardPositionProperties(marketplaceCardAppearance.buyer, "gradeLabel")}>GRADE</span><strong className="marketplace-card-positioned" style={getMarketplaceCardPositionProperties(marketplaceCardAppearance.buyer, "gradeValue")} data-no-translate>{request.quality}</strong></div>}</div>
             <div className="buyer-card-bottom">
-              <div><span>OFFER</span><strong data-no-translate>{money(request.offer, request.currency)}</strong></div>
+              <div><span className="marketplace-card-positioned" style={getMarketplaceCardPositionProperties(marketplaceCardAppearance.buyer, "offerLabel")}>OFFER</span><strong className="marketplace-card-positioned" style={getMarketplaceCardPositionProperties(marketplaceCardAppearance.buyer, "offerValue")} data-no-translate>{money(request.offer, request.currency)}</strong></div>
               {isOwnRequest
-                ? <span className="private-offer-button own-post-label">Requested by you</span>
-                : request.offer_enabled && <button className="private-offer-button" type="button" onClick={() => openPrivateOfferForm(request)}>Send private offer</button>}
+                ? <span className="private-offer-button own-post-label marketplace-card-positioned" style={getMarketplaceCardPositionProperties(marketplaceCardAppearance.buyer, "action")}>Requested by you</span>
+                : request.offer_enabled && <button className="private-offer-button marketplace-card-positioned" style={getMarketplaceCardPositionProperties(marketplaceCardAppearance.buyer, "action")} type="button" onClick={() => openPrivateOfferForm(request)}>Send private offer</button>}
             </div>
           </article>;
         })}{Array.from({ length: buyerEmptySlotCount }, (_, index) => <article className="buyer-card buyer-empty-card" key={`empty-buyer-slot-${index}`} aria-label="Empty buyer request space"><Plus size={20} aria-hidden="true" /></article>)}</div>}
@@ -5059,7 +5114,7 @@ export default function Marketplace() {
           : nextMarketOpenAt
             ? `The market will reopen on ${formatMarketOpening(nextMarketOpenAt)} Tanzania time.`
             : "No upcoming opening is currently scheduled."}</p></section>}
-      <footer className="site-footer"><div className="site-footer-brand"><span><Wheat size={22} aria-hidden="true" /> MAZAOMARKET</span><span>Connecting agricultural produce markets.</span></div><div className="site-footer-meta"><Link className="site-footer-guide" href="/user-guide">Buyer &amp; Seller Guide</Link><div className="site-footer-region"><span>TANZANIA &amp; BEYOND</span><span>EST. 2025</span></div><span>PRODUCE MARKET · 2025—26</span></div><div className={`market-status site-footer-market-status${marketHoursLoaded && !marketIsOpen ? " is-closed" : ""}`} role="status"><div><strong>{!marketHoursLoaded ? "Checking market hours…" : marketHoursError ? "Market status unavailable" : marketIsOpen ? "Market open" : "Market closed"}</strong><small>{!marketHoursLoaded ? "Tanzania time" : marketHoursError ? "Please try again shortly." : marketIsOpen ? currentMarketHours ? `Hours: ${currentMarketHours} Tanzania time` : "Today's hours are unavailable." : nextMarketOpenAt ? `Reopens ${formatMarketOpening(nextMarketOpenAt)} Tanzania time` : "No upcoming opening is scheduled."}</small></div></div></footer>
+      <footer className="site-footer"><div className="site-footer-brand"><span><Wheat size={22} aria-hidden="true" /> MAZAOMARKET</span><span>Connecting agricultural produce markets.</span></div><div className="site-footer-meta"><Link className="site-footer-guide" href="/user-guide">Buyer &amp; Seller Guide</Link><Link className="site-footer-guide" href="/faq">FAQ</Link><div className="site-footer-region"><span>TANZANIA &amp; BEYOND</span><span>EST. 2025</span></div><span>PRODUCE MARKET · 2025—26</span></div><div className={`market-status site-footer-market-status${marketHoursLoaded && !marketIsOpen ? " is-closed" : ""}`} role="status"><div><strong>{!marketHoursLoaded ? "Checking market hours…" : marketHoursError ? "Market status unavailable" : marketIsOpen ? "Market open" : "Market closed"}</strong><small>{!marketHoursLoaded ? "Tanzania time" : marketHoursError ? "Please try again shortly." : marketIsOpen ? currentMarketHours ? `Hours: ${currentMarketHours} Tanzania time` : "Today's hours are unavailable." : nextMarketOpenAt ? `Reopens ${formatMarketOpening(nextMarketOpenAt)} Tanzania time` : "No upcoming opening is scheduled."}</small></div></div></footer>
     </div>
 
     {notice && <div className="toast" role="status"><span className="toast-mark"><Check size={15} /></span>{notice}<button onClick={() => setNotice("")} aria-label="Dismiss notification"><X size={15} /></button></div>}

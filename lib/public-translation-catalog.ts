@@ -128,6 +128,7 @@ export const publicTranslationPhrases = [
   "English",
   "Enter one carrier and tracking number for these",
   "Expired",
+  "FAQ",
   "Forgot your password?",
   "GRADE",
   "Good to see you.",

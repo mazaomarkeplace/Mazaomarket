@@ -62,6 +62,7 @@ export default function UserGuidePage() {
         <a href="#english-guide">English guide</a>
         <a href="#swahili-guide">Mwongozo wa Kiswahili</a>
       </nav>
+      <p className="user-guide-faq-prompt">Need a quick answer? Visit the <Link href="/faq">Frequently Asked Questions</Link>.</p>
     </header>
 
     {guide ? <>
