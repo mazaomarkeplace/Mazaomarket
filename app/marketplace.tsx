@@ -4428,7 +4428,7 @@ export default function Marketplace() {
         postRequestBusy={busyActions.has("open-buy")}
       />}
       {homepageAnnouncement && <div className="market-announcement" role="status"><span>{homepageAnnouncement}</span></div>}
-      <section className="market-intro">
+      <section className="market-intro" id="marketplace">
         <div className={`market-intro-heading${homepageHeadlineOverflowing ? " is-overflowing" : ""}`} ref={homepageHeadlineWindowRef}>
           <div
             className="market-intro-heading-track"
