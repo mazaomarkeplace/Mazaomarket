@@ -3,7 +3,13 @@
 import { FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { getSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase";
-import { STAFF_PERMISSION_OPTIONS, type StaffPermission } from "@/lib/staff-permissions";
+import {
+  isStaffAccountActionPermission,
+  STAFF_ACCOUNT_ACTION_PERMISSIONS,
+  STAFF_PERMISSION_OPTIONS,
+  type StaffAccountActionPermission,
+  type StaffPermission,
+} from "@/lib/staff-permissions";
 
 type StaffRole = {
   id: number;
@@ -51,6 +57,9 @@ export default function AdminStaffManagement({ onNotice }: { onNotice: (message:
   const rolesWithPermission = (permission: StaffPermission) => roles
     .filter((role) => role.permissions.includes(permission))
     .map((role) => role.name);
+  const rolePermissionsForDisplay = (role: StaffRole) => role.permissions.filter(
+    (permission) => role.permissions.includes("accounts") || !isStaffAccountActionPermission(permission),
+  );
 
   const load = useCallback(async () => {
     if (!isSupabaseConfigured) throw new Error("The staff service is not connected.");
@@ -206,6 +215,34 @@ export default function AdminStaffManagement({ onNotice }: { onNotice: (message:
     }
   };
 
+  const setRoleAccountPermission = async (role: StaffRole, permission: StaffAccountActionPermission, enabled: boolean) => {
+    setBusy(`role-permission-${role.id}-${permission}`);
+    try {
+      const { data: { session }, error: sessionError } = await getSupabaseBrowserClient().auth.getSession();
+      if (sessionError) throw sessionError;
+      if (!session) throw new Error("Administrator session expired.");
+      const response = await fetch("/api/admin/staff", {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "set_account_role_permission",
+          roleId: role.id,
+          permission,
+          enabled,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Could not update the role's account permissions.");
+      await load();
+      const label = STAFF_PERMISSION_OPTIONS.find((option) => option.id === permission)?.label ?? permission;
+      onNotice(`${label} ${enabled ? "enabled" : "disabled"} for ${role.name}.`);
+    } catch (error) {
+      onNotice(error instanceof Error ? error.message : "Could not update the role's account permissions.");
+    } finally {
+      setBusy("");
+    }
+  };
+
   const deleteRole = async (role: StaffRole) => {
     if (!window.confirm(`Delete the unassigned role “${role.name}”? This cannot be undone.`)) return;
     setBusy(`role-delete-${role.id}`);
@@ -312,7 +349,7 @@ export default function AdminStaffManagement({ onNotice }: { onNotice: (message:
   return <section className="admin-overview admin-staff-management">
     <div className="admin-page-heading">
       <div><div className="dialog-kicker">ACCESS & ACCOUNTABILITY</div><h1>Staff Management</h1>
-        <p>Create roles from specific work permissions, then assign one or more roles to each staff member. Refunds, account-security settings, and staff management stay owner-only.</p></div>
+        <p>Create roles from specific work permissions, then assign one or more roles to each staff member. Account activation, deactivation, and deletion are enabled separately for roles with Seller/Buyer Accounts access.</p></div>
     </div>
     <details className="admin-staff-disclosure">
       <summary><span><strong>Create a staff role</strong><small>Define permissions for staff work</small></span><span className="admin-staff-disclosure-icon" aria-hidden="true">⌄</span></summary>
@@ -320,7 +357,7 @@ export default function AdminStaffManagement({ onNotice }: { onNotice: (message:
         <label className="field-label">Role name<input className="text-input" name="roleName" maxLength={80} required /></label>
         <fieldset className="admin-staff-permissions">
           <legend>Permissions included in this role</legend>
-          {STAFF_PERMISSION_OPTIONS.map((permission) => {
+          {STAFF_PERMISSION_OPTIONS.filter((permission) => !isStaffAccountActionPermission(permission.id)).map((permission) => {
             const includedIn = rolesWithPermission(permission.id);
             return <label key={permission.id}>
               <input type="checkbox" name="permissions" value={permission.id} />
@@ -352,7 +389,7 @@ export default function AdminStaffManagement({ onNotice }: { onNotice: (message:
                 <label className="field-label">Role name<input className="text-input" value={editedRoleName} maxLength={80} onChange={(event) => setEditedRoleName(event.target.value)} /></label>
                 <fieldset className="admin-staff-permissions">
                   <legend>Role permissions</legend>
-                  {STAFF_PERMISSION_OPTIONS.map((permission) => {
+                  {STAFF_PERMISSION_OPTIONS.filter((permission) => !isStaffAccountActionPermission(permission.id)).map((permission) => {
                     const includedIn = rolesWithPermission(permission.id);
                     return <label key={permission.id}>
                       <input type="checkbox" checked={editedRolePermissions.includes(permission.id)} onChange={(event) => {
@@ -371,13 +408,27 @@ export default function AdminStaffManagement({ onNotice }: { onNotice: (message:
                 </fieldset>
               </> : <>
                 <strong>{role.name}</strong>
-                <small>{assigned ? `Assigned to staff (${role.assignedStaffCount}) · Editing and deletion are locked` : "Not assigned · can be edited or deleted"}</small>
+                <small>{assigned ? `Assigned to staff (${role.assignedStaffCount}) · General edits and deletion are locked${role.permissions.includes("accounts") ? "; account permissions remain configurable" : ""}` : "Not assigned · can be edited or deleted"}</small>
                 <details className="admin-staff-role-permission-details">
-                  <summary>View job role ({role.permissions.length})</summary>
-                  <ul>{role.permissions.map((permission) => (
+                  <summary>View job role ({rolePermissionsForDisplay(role).length})</summary>
+                  <ul>{rolePermissionsForDisplay(role).map((permission) => (
                     <li key={permission}>{STAFF_PERMISSION_OPTIONS.find((option) => option.id === permission)?.label ?? permission}</li>
                   ))}</ul>
                 </details>
+                {role.permissions.includes("accounts") && <section className="admin-staff-role-account-controls" aria-label={`Buyer and seller account permissions for ${role.name}`}>
+                  {STAFF_ACCOUNT_ACTION_PERMISSIONS.map((permission) => {
+                    const label = STAFF_PERMISSION_OPTIONS.find((option) => option.id === permission)?.label ?? permission;
+                    return <label key={permission}>
+                      <input
+                        type="checkbox"
+                        checked={role.permissions.includes(permission)}
+                        disabled={busy !== ""}
+                        onChange={(event) => void setRoleAccountPermission(role, permission, event.target.checked)}
+                      />
+                      <span>{label}</span>
+                    </label>;
+                  })}
+                </section>}
               </>}
             </div>
             <div className="admin-staff-row-actions">
@@ -389,7 +440,7 @@ export default function AdminStaffManagement({ onNotice }: { onNotice: (message:
               </> : <>
                 <button className="button button-outline" type="button" disabled={busy !== "" || assigned} title={assigned ? "Remove this role from all staff before editing it." : "Edit this role"} onClick={() => {
                   setEditedRoleName(role.name);
-                  setEditedRolePermissions(role.permissions);
+                  setEditedRolePermissions(rolePermissionsForDisplay(role));
                   setEditingRoleId(role.id);
                 }}>Edit role</button>
                 <button className="button button-danger" type="button" disabled={busy !== "" || assigned} title={assigned ? "Remove this role from all staff before deleting it." : "Delete this unassigned role"} onClick={() => void deleteRole(role)}>
@@ -425,8 +476,8 @@ export default function AdminStaffManagement({ onNotice }: { onNotice: (message:
               <span>{role.name}</span>
             </label>
             <details className="admin-staff-role-permission-details">
-              <summary>View job role ({role.permissions.length})</summary>
-              <ul>{role.permissions.map((permission) => (
+              <summary>View job role ({rolePermissionsForDisplay(role).length})</summary>
+              <ul>{rolePermissionsForDisplay(role).map((permission) => (
                 <li key={permission}>{STAFF_PERMISSION_OPTIONS.find((option) => option.id === permission)?.label ?? permission}</li>
               ))}</ul>
             </details>

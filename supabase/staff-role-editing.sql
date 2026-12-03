@@ -18,12 +18,17 @@ begin
     or not (p_permissions <@ array[
       'delivery_confirmation',
       'marketplace_orders',
-      'accounting',
       'customer_support',
-      'market_moderation',
       'accounts',
       'translations',
-      'homepage_headlines'
+      'homepage_headlines',
+      'order_disputes',
+      'buyer_refunds',
+      'account_status_management',
+      'account_deletion',
+      'seller_submission_reviews',
+      'buyer_submission_reviews',
+      'subscription_payment_confirmations'
     ]::text[])
   then
     raise exception 'Enter a role name and choose at least one valid permission.'

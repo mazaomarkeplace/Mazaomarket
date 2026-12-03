@@ -122,7 +122,7 @@ export default function StaffOrderQueue({ onNotice }: {
                 return <div className="commerce-delivery-details" key={key}>
                   <strong>{first.shipping_carrier} · Tracking {first.tracking_number}</strong>
                   <ul>{items.map((item) => <li key={item.id}>{item.produce_name} · {item.weight} {item.unit}</li>)}</ul>
-                  <StaffTaskClaim type="marketplace_order_item" taskId={first.id} onNotice={onNotice}>
+                  <StaffTaskClaim type="marketplace_delivery" taskId={first.id} onNotice={onNotice}>
                     {({ canAct }) => <button className="button button-dark" type="button" disabled={!canAct || busy !== ""} onClick={() => void confirmDelivery(first.id, key, items.length)}>
                       {busy === key ? "Confirming…" : `Confirm carrier delivery for ${items.length} ${items.length === 1 ? "item" : "items"}`}
                     </button>}

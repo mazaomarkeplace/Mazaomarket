@@ -37,7 +37,7 @@ type Unit = "kg" | "tons" | "bags";
 type PackageWeightUnit = "kg";
 type ListingType = "single" | "batch";
 type Currency = "TZS" | "USD";
-type AdminPanel = "review" | "ledger" | "translations" | "homepage" | "accounts" | "subscriptions" | "listing-fee" | "market-hours" | "marketplace-cards" | "orders" | "delivery" | "order-time-limits" | "payment-instructions" | "user-guide" | "faq" | "support" | "staff" | "staff-chat";
+type AdminPanel = "review" | "seller-reviews" | "buyer-reviews" | "ledger" | "translations" | "homepage" | "accounts" | "subscriptions" | "listing-fee" | "market-hours" | "marketplace-cards" | "orders" | "order-disputes" | "buyer-refunds" | "delivery" | "order-time-limits" | "payment-instructions" | "user-guide" | "faq" | "support" | "staff" | "staff-chat";
 type HomepageHeadline = { id: string; main_phrase: string; accent_phrase: string };
 type SubmissionStatus = "pending" | "approved" | "rejected";
 type CertificateKind = "dealer" | "broker";
@@ -501,12 +501,16 @@ const sellerPriceDetails = (listing: Pick<Seller, "seller_price" | "platform_fee
 const isAdminRole = (role: "user" | "admin" | "staff" | null): boolean => role === "admin";
 
 function defaultStaffPanel(permissions: StaffPermission[]): AdminPanel {
-  if (permissions.includes("marketplace_orders") || permissions.includes("accounting")) return "orders";
-  if (permissions.includes("market_moderation")) return "review";
+  if (permissions.includes("marketplace_orders")) return "orders";
+  if (permissions.includes("order_disputes")) return "order-disputes";
+  if (permissions.includes("buyer_refunds")) return "buyer-refunds";
+  if (permissions.includes("seller_submission_reviews")) return "seller-reviews";
+  if (permissions.includes("buyer_submission_reviews")) return "buyer-reviews";
   if (permissions.includes("accounts")) return "accounts";
   if (permissions.includes("customer_support")) return "support";
   if (permissions.includes("translations")) return "translations";
   if (permissions.includes("homepage_headlines")) return "homepage";
+  if (permissions.includes("subscription_payment_confirmations")) return "subscriptions";
   return "delivery";
 }
 const weightInKilograms = (weight: number, unit: Unit | PackageWeightUnit) =>
@@ -1489,7 +1493,7 @@ export default function Marketplace() {
     };
   }, [accountOrderStatusChannel, role, userId]);
   useEffect(() => {
-    if ((role !== "admin" && !(role === "staff" && (staffPermissions.includes("marketplace_orders") || staffPermissions.includes("accounting")))) ||
+    if ((role !== "admin" && !(role === "staff" && staffPermissions.includes("marketplace_orders"))) ||
       !userId || !isSupabaseConfigured) return;
     let active = true;
     let loading = false;
@@ -2126,7 +2130,7 @@ export default function Marketplace() {
           if (active && (isAdmin || isStaff) && session) {
             const can = (permission: StaffPermission) => isAdmin || assignedPermissions.includes(permission);
             const adminLoads: { label: string; load: Promise<unknown> }[] = [];
-            if (can("market_moderation")) {
+            if (can("seller_submission_reviews") || can("buyer_submission_reviews")) {
               adminLoads.push({
                 label: "review submissions",
                 load: loadMarketplaceListings(false, session.access_token).then((listings) => {
@@ -4571,9 +4575,24 @@ export default function Marketplace() {
 
   if (isAdminRole(role) || role === "staff") {
     const staffCan = (permission: StaffPermission) => role === "admin" || staffPermissions.includes(permission);
-    const staffCanReview = staffCan("market_moderation");
-    const staffCanOrders = staffCan("marketplace_orders") || staffCan("accounting");
-    const pendingTotal = pendingSellers.length + pendingBuyers.length;
+    const staffCanSellerReview = staffCan("seller_submission_reviews");
+    const staffCanBuyerReview = staffCan("buyer_submission_reviews");
+    const staffCanOrders = staffCan("marketplace_orders");
+    const staffCanDisputes = staffCan("order_disputes");
+    const staffCanRefunds = staffCan("buyer_refunds");
+    const staffCanAccountStatus = staffCan("account_status_management");
+    const staffCanAccountDeletion = staffCan("account_deletion");
+    const canOpenReviewPanel = role === "admin"
+      ? activeAdminPanel === "review"
+      : (activeAdminPanel === "seller-reviews" && staffCanSellerReview)
+        || (activeAdminPanel === "buyer-reviews" && staffCanBuyerReview);
+    const showSellerReviewQueue = role === "admin" || (staffCanSellerReview && activeAdminPanel === "seller-reviews");
+    const showBuyerReviewQueue = role === "admin" || (staffCanBuyerReview && activeAdminPanel === "buyer-reviews");
+    const pendingTotal = (showSellerReviewQueue ? pendingSellers.length : 0)
+      + (showBuyerReviewQueue ? pendingBuyers.length : 0);
+    const pendingLicenceAccountCount = new Set(adminCertificates
+      .filter((certificate) => certificate.status === "pending")
+      .map((certificate) => certificate.website_user_id)).size;
     const formatLedgerMoney = (amount: number, currency: Currency) => money(
       new Intl.NumberFormat("en-US", {
         minimumFractionDigits: currency === "USD" ? 2 : 0,
@@ -4603,7 +4622,7 @@ export default function Marketplace() {
             <nav className="admin-menu-popover" id="admin-panel-menu" aria-label="Admin panels">
               <span className="admin-menu-heading">{role === "staff" ? "STAFF MENU" : "ADMIN PANELS"}</span>
               {role === "admin" ? <>
-                <button className={activeAdminPanel === "accounts" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("accounts"); setAdminMenuOpen(false); }}>Accounts<span>{websiteAccounts.length}</span></button>
+                <button className={activeAdminPanel === "accounts" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("accounts"); setAdminMenuOpen(false); }}>Accounts<span>{pendingLicenceAccountCount}</span></button>
                 <button className={activeAdminPanel === "payment-instructions" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("payment-instructions"); setAdminMenuOpen(false); }}>Buyer payment instructions</button>
                 <button className={activeAdminPanel === "translations" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("translations"); setAdminMenuOpen(false); }}>English–Swahili translations</button>
                 <button className={activeAdminPanel === "homepage" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("homepage"); setAdminMenuOpen(false); }}>Homepage display</button>
@@ -4644,12 +4663,16 @@ export default function Marketplace() {
                     </section>)}
                   </div>
                 </details>
-                {staffCanReview && <button className={activeAdminPanel === "review" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("review"); setAdminMenuOpen(false); }}>Review submissions<span>{pendingSellers.length + pendingBuyers.length}</span></button>}
-                {staffCan("accounts") && <button className={activeAdminPanel === "accounts" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("accounts"); setAdminMenuOpen(false); }}>Accounts<span>{websiteAccounts.length}</span></button>}
+                {staffCanSellerReview && <button className={activeAdminPanel === "seller-reviews" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("seller-reviews"); setAdminMenuOpen(false); }}>Seller Submission Reviews<span>{pendingSellers.length}</span></button>}
+                {staffCanBuyerReview && <button className={activeAdminPanel === "buyer-reviews" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("buyer-reviews"); setAdminMenuOpen(false); }}>Buyer Submission Reviews<span>{pendingBuyers.length}</span></button>}
+                {staffCan("accounts") && <button className={activeAdminPanel === "accounts" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("accounts"); setAdminMenuOpen(false); }}>Accounts<span>{pendingLicenceAccountCount}</span></button>}
                 {staffCan("customer_support") && <button className={activeAdminPanel === "support" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("support"); setAdminMenuOpen(false); }}>Support inbox</button>}
                 {staffCan("translations") && <button className={activeAdminPanel === "translations" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("translations"); setAdminMenuOpen(false); }}>English–Swahili translations</button>}
                 {staffCan("homepage_headlines") && <button className={activeAdminPanel === "homepage" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("homepage"); setAdminMenuOpen(false); }}>Homepage display</button>}
+                {staffCan("subscription_payment_confirmations") && <button className={activeAdminPanel === "subscriptions" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("subscriptions"); setAdminMenuOpen(false); void withProgress("subscription-refresh", async () => { try { await refreshAdminSubscriptions(); } catch (error) { setNotice(error instanceof Error ? error.message : "Could not load subscription payments."); } }); }}>Subscription Payment Confirmations<span>{pendingSubscriptions.length}</span></button>}
                 {staffCanOrders && <button className={activeAdminPanel === "orders" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("orders"); setAdminMenuOpen(false); }}>Marketplace orders<span aria-label={`${marketplaceOrdersNeedingAction} orders needing admin action`}>{marketplaceOrdersNeedingAction}</span></button>}
+                {staffCanDisputes && <button className={activeAdminPanel === "order-disputes" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("order-disputes"); setAdminMenuOpen(false); }}>Order Disputes</button>}
+                {staffCanRefunds && <button className={activeAdminPanel === "buyer-refunds" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("buyer-refunds"); setAdminMenuOpen(false); }}>Buyer Refunds</button>}
                 {staffCan("delivery_confirmation") && <button className={activeAdminPanel === "delivery" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("delivery"); setAdminMenuOpen(false); }}>Delivery confirmation</button>}
               </>}
             </nav>
@@ -4795,17 +4818,17 @@ export default function Marketplace() {
             </> : <small>Loading saved schedule…</small>}
           </div>
         </section>}
-        {activeAdminPanel === "review" && (role === "admin" || staffCanReview) && <>
+        {canOpenReviewPanel && <>
         <section className="admin-overview">
-          <div className="admin-page-heading"><div><div className="dialog-kicker">ADMIN WORKSPACE</div>          <h1>Review submissions</h1><p>Approve licences, listings, and buyer requests before they appear in the market.</p></div>{role === "admin" && <button className="button button-outline" type="button" disabled={busyActions.has("admin-refresh")} onClick={() => void withProgress("admin-refresh", async () => { try { await Promise.all([refreshRemoteListings(), refreshAdminAccounts(), refreshAdminCertificates(), refreshAdminTranslations(), refreshAdminSiteContent(), refreshAdminSubscriptions()]); } catch { setNotice("Could not refresh admin data."); } })}>{busyActions.has("admin-refresh") ? "Refreshing…" : <><RefreshCw size={15} /> Refresh</>}</button>}</div>
+          <div className="admin-page-heading"><div><div className="dialog-kicker">ADMIN WORKSPACE</div><h1>{activeAdminPanel === "seller-reviews" ? "Seller Submission Reviews" : activeAdminPanel === "buyer-reviews" ? "Buyer Submission Reviews" : "Review submissions"}</h1><p>{activeAdminPanel === "seller-reviews" ? "Review submitted seller produce listings." : activeAdminPanel === "buyer-reviews" ? "Review submitted buyer requests." : "Approve licences, listings, and buyer requests before they appear in the market."}</p></div>{role === "admin" && <button className="button button-outline" type="button" disabled={busyActions.has("admin-refresh")} onClick={() => void withProgress("admin-refresh", async () => { try { await Promise.all([refreshRemoteListings(), refreshAdminAccounts(), refreshAdminCertificates(), refreshAdminTranslations(), refreshAdminSiteContent(), refreshAdminSubscriptions()]); } catch { setNotice("Could not refresh admin data."); } })}>{busyActions.has("admin-refresh") ? "Refreshing…" : <><RefreshCw size={15} /> Refresh</>}</button>}</div>
           <div className="admin-summary">
-            <div><span>SELLER LISTINGS</span><strong>{pendingSellers.length}</strong><small>Awaiting review</small></div>
-            <div><span>BUYER REQUESTS</span><strong>{pendingBuyers.length}</strong><small>Awaiting review</small></div>
-            <div><span>TOTAL PENDING</span><strong>{pendingTotal}</strong><small>Across both queues</small></div>
+            {showSellerReviewQueue && <div><span>SELLER LISTINGS</span><strong>{pendingSellers.length}</strong><small>Awaiting review</small></div>}
+            {showBuyerReviewQueue && <div><span>BUYER REQUESTS</span><strong>{pendingBuyers.length}</strong><small>Awaiting review</small></div>}
+            {role === "admin" && <div><span>TOTAL PENDING</span><strong>{pendingTotal}</strong><small>Across both queues</small></div>}
           </div>
         </section>
         <div className="admin-queues">
-          <section className="admin-queue" aria-labelledby="admin-sellers-heading">
+          {showSellerReviewQueue && <section className="admin-queue" aria-labelledby="admin-sellers-heading">
             <div className="admin-queue-heading"><div><span>SELLERS</span><h2 id="admin-sellers-heading">Produce listings</h2></div><strong>{pendingSellers.length}</strong></div>
             {pendingSellers.length ? <div className="admin-queue-list">{pendingSellers.map((item) => <details className="admin-review-item admin-submission-disclosure" key={`admin-seller-${item.id}`}>
               <summary className="admin-review-title admin-submission-toggle"><div><span>SELLER LISTING</span><h3>{item.produce}</h3><small>{item.seller} · {item.weight} {item.unit} · {item.location}</small></div><strong>{money(item.price, item.currency)}</strong><ChevronDown className="admin-submission-chevron" size={17} /></summary>
@@ -4825,8 +4848,8 @@ export default function Marketplace() {
                 </>}</StaffTaskClaim>
               </div>
             </details>)}</div> : <p className="admin-empty">No seller listings are waiting for review.</p>}
-          </section>
-          <section className="admin-queue" aria-labelledby="admin-buyers-heading">
+          </section>}
+          {showBuyerReviewQueue && <section className="admin-queue" aria-labelledby="admin-buyers-heading">
             <div className="admin-queue-heading"><div><span>BUYERS</span><h2 id="admin-buyers-heading">Buying requests</h2></div><strong>{pendingBuyers.length}</strong></div>
             {pendingBuyers.length ? <div className="admin-queue-list">{pendingBuyers.map((item) => <details className="admin-review-item admin-submission-disclosure" key={`admin-buyer-${item.id}`}>
               <summary className="admin-review-title admin-submission-toggle"><div><span>BUYER REQUEST</span><h3>{item.produce}</h3><small>{item.buyer} · {item.weight} {item.unit} · {item.location}</small></div><strong>{money(item.offer, item.currency)}</strong><ChevronDown className="admin-submission-chevron" size={17} /></summary>
@@ -4838,7 +4861,7 @@ export default function Marketplace() {
                 </>}</StaffTaskClaim>
               </div>
             </details>)}</div> : <p className="admin-empty">No buyer requests are waiting for review.</p>}
-          </section>
+          </section>}
         </div>
         </>}
         {activeAdminPanel === "ledger" && role === "admin" && <section className="admin-ledger" aria-labelledby="admin-ledger-heading">
@@ -5176,8 +5199,9 @@ export default function Marketplace() {
             : <p className="admin-translation-help">Loading marketplace card settings…</p>}
         </section>}
         {activeAdminPanel === "accounts" && (role === "admin" || staffCan("accounts")) && <section className="admin-accounts" aria-labelledby="admin-accounts-heading">
-          <div className="admin-queue-heading"><div><span>WEBSITE USERS</span><h2 id="admin-accounts-heading">Accounts</h2></div><strong>{websiteAccounts.length}</strong></div>
+          <div className="admin-queue-heading"><div><span>WEBSITE USERS</span><h2 id="admin-accounts-heading">Accounts</h2></div><strong>{pendingLicenceAccountCount}</strong></div>
           <div className="admin-account-controls">
+            {role === "admin" && <>
             <div className="admin-account-control-row">
               <div><strong>Account creation</strong><span>{!siteContentLoaded ? "Loading account settings…" : accountCreationDisabled ? "New account creation is suspended." : "New account creation is enabled."}</span></div>
               <button className={`admin-currency-switch${accountCreationDisabled ? " is-on" : ""}`} type="button" role="switch" aria-checked={accountCreationDisabled} aria-label="Suspend new account creation" disabled={!siteContentLoaded || busyActions.has("account-creation-setting")} onClick={() => void updateAccountCreationAvailability(!accountCreationDisabled)}><span /></button>
@@ -5190,6 +5214,7 @@ export default function Marketplace() {
               <div><strong>Sign out all users</strong><span>{signOutAllUsersAction ? "Ending all user sessions…" : "Ends every normal user session; admin stays signed in."}</span></div>
               <button className={`admin-currency-switch${signOutAllUsersAction ? " is-on" : ""}`} type="button" role="switch" aria-checked={signOutAllUsersAction} aria-label="Sign out all users" disabled={!siteContentLoaded || busyActions.has("sign-out-all-users")} onClick={() => void signOutAllUsers()}><span /></button>
             </div>
+            </>}
             <details className="admin-homepage-announcement-disclosure">
               <summary className="admin-homepage-announcement-toggle">
                 <div><strong>Homepage announcement</strong><span>{!siteContentLoaded ? "Loading announcement settings…" : homepageAnnouncement ? "Message is currently displayed" : "No message is displayed"}</span></div>
@@ -5269,10 +5294,14 @@ export default function Marketplace() {
                 <span className={`admin-account-status ${account.subscription ? "is-subscribed" : "is-not-subscribed"}`}>{account.subscription ? "Subscribed" : "Not subscribed"}</span>
               </div>
               <div className="admin-account-actions">
-                <button className="button button-outline" type="button" disabled={!canAct || busy || account.is_active} onClick={() => void withProgress(`account-${account.id}-activate`, () => updateWebsiteAccount(account, true))}>{busyActions.has(`account-${account.id}-activate`) ? "Activating…" : "Activate"}</button>
-                <button className="button button-outline" type="button" disabled={!canAct || busy || !account.is_active} onClick={() => void withProgress(`account-${account.id}-deactivate`, () => updateWebsiteAccount(account, false))}>{busyActions.has(`account-${account.id}-deactivate`) ? "Deactivating…" : "Deactivate"}</button>
-                <button className="button button-danger" type="button" disabled={!canAct || busy} onClick={() => void withProgress(`account-${account.id}-delete`, () => deleteWebsiteAccount(account))}>{busyActions.has(`account-${account.id}-delete`) ? "Deleting…" : "Delete"}</button>
+                <button className="button button-outline" type="button" disabled={!canAct || !staffCanAccountStatus || busy || account.is_active} title={!staffCanAccountStatus ? "This staff role does not have account status permission." : undefined} onClick={() => void withProgress(`account-${account.id}-activate`, () => updateWebsiteAccount(account, true))}>{busyActions.has(`account-${account.id}-activate`) ? "Activating…" : "Activate"}</button>
+                <button className="button button-outline" type="button" disabled={!canAct || !staffCanAccountStatus || busy || !account.is_active} title={!staffCanAccountStatus ? "This staff role does not have account status permission." : undefined} onClick={() => void withProgress(`account-${account.id}-deactivate`, () => updateWebsiteAccount(account, false))}>{busyActions.has(`account-${account.id}-deactivate`) ? "Deactivating…" : "Deactivate"}</button>
+                <button className="button button-danger" type="button" disabled={!canAct || !staffCanAccountDeletion || busy} title={!staffCanAccountDeletion ? "This staff role does not have account deletion permission." : undefined} onClick={() => void withProgress(`account-${account.id}-delete`, () => deleteWebsiteAccount(account))}>{busyActions.has(`account-${account.id}-delete`) ? "Deleting…" : "Delete"}</button>
               </div>
+              {role === "staff" && (!staffCanAccountStatus || !staffCanAccountDeletion) && <small className="admin-account-permission-note">
+                {!staffCanAccountStatus && "Activation/deactivation is disabled for this staff role. "}
+                {!staffCanAccountDeletion && "Account deletion is disabled for this staff role."}
+              </small>}
               {pendingAccountCertificates.length > 0 && <details className="admin-account-certificates" id={`account-certificates-${account.id}`}>
                 <summary className="admin-account-certificates-toggle"><span>Pending licences</span><strong>{pendingAccountCertificates.length}</strong><ChevronDown className="admin-submission-chevron" size={16} /></summary>
                 <div className="admin-account-certificate-list">{pendingAccountCertificates.map((certificate) => <StaffTaskClaim type="certificate_review" taskId={certificate.id} enabled={role === "staff"} onNotice={setNotice} key={certificate.id}>{({ canAct }) => <article className="admin-account-certificate">
@@ -5291,15 +5320,18 @@ export default function Marketplace() {
             </div>
           </> : <p className="admin-empty">No accounts match the selected filters{accountSearch.trim() ? ` and “${accountSearch.trim()}”` : ""}.</p> : <p className="admin-empty">No website accounts have been created.</p>}
         </section>}
-        {activeAdminPanel === "orders" && staffCanOrders && <AdminMarketplaceOrders onNotice={setNotice} marketplaceOrdersNeedingAction={marketplaceOrdersNeedingAction} staffPermissions={role === "staff" ? staffPermissions : undefined} />}
+        {activeAdminPanel === "orders" && staffCanOrders && <AdminMarketplaceOrders onNotice={setNotice} marketplaceOrdersNeedingAction={marketplaceOrdersNeedingAction} staffPermissions={role === "staff" ? staffPermissions : undefined} staffScope={role === "staff" ? "processing" : undefined} />}
+        {activeAdminPanel === "order-disputes" && role === "staff" && staffCanDisputes && <AdminMarketplaceOrders onNotice={setNotice} marketplaceOrdersNeedingAction={marketplaceOrdersNeedingAction} staffPermissions={staffPermissions} staffScope="disputes" initialFilter="disputes" />}
+        {activeAdminPanel === "buyer-refunds" && role === "staff" && staffCanRefunds && <AdminMarketplaceOrders onNotice={setNotice} marketplaceOrdersNeedingAction={marketplaceOrdersNeedingAction} staffPermissions={staffPermissions} staffScope="refunds" initialFilter="refund_due" />}
         {activeAdminPanel === "delivery" && role === "staff" && staffCan("delivery_confirmation") && <StaffOrderQueue onNotice={setNotice} />}
         {activeAdminPanel === "staff" && role === "admin" && <AdminStaffManagement onNotice={setNotice} />}
         {activeAdminPanel === "order-time-limits" && role === "admin" && <AdminOrderTimeLimits onNotice={setNotice} />}
         {activeAdminPanel === "payment-instructions" && role === "admin" && <AdminPaymentInstructions onNotice={setNotice} />}
         {activeAdminPanel === "user-guide" && role === "admin" && <AdminUserGuide section="guide" onNotice={setNotice} />}
         {activeAdminPanel === "faq" && role === "admin" && <AdminUserGuide section="faq" onNotice={setNotice} />}
-        {activeAdminPanel === "subscriptions" && role === "admin" && <section className="admin-subscriptions" aria-labelledby="admin-subscriptions-heading">
-          <div className="admin-queue-heading"><div><span>SELLER AND BUYER ACCESS</span><h2 id="admin-subscriptions-heading">Seller/buyer subscription</h2></div><button className="button button-outline" type="button" disabled={busyActions.has("subscription-refresh")} onClick={() => void withProgress("subscription-refresh", async () => { try { await refreshAdminSubscriptions(); } catch (error) { setNotice(error instanceof Error ? error.message : "Could not refresh subscriptions."); } })}><RefreshCw size={14} /> Refresh</button></div>
+        {activeAdminPanel === "subscriptions" && (role === "admin" || staffCan("subscription_payment_confirmations")) && <section className="admin-subscriptions" aria-labelledby="admin-subscriptions-heading">
+          <div className="admin-queue-heading"><div><span>SELLER AND BUYER ACCESS</span><h2 id="admin-subscriptions-heading">{role === "admin" ? "Seller/buyer subscription" : "Subscription Payment Confirmations"}</h2></div><button className="button button-outline" type="button" disabled={busyActions.has("subscription-refresh")} onClick={() => void withProgress("subscription-refresh", async () => { try { await refreshAdminSubscriptions(); } catch (error) { setNotice(error instanceof Error ? error.message : "Could not refresh subscriptions."); } })}><RefreshCw size={14} /> Refresh</button></div>
+          {role === "admin" && <>
           <p className="admin-subscription-help">Plans use 30-day months. Saving a duration that already exists updates its price; previous subscriptions keep their original price and duration.</p>
           <form className="admin-subscription-plan-form" onSubmit={(event) => void saveSubscriptionPlan(event)}>
             <label className="field-label">Months<input className="text-input" type="number" name="months" min="1" max="120" step="1" required value={subscriptionPlanForm.months} onChange={(event) => setSubscriptionPlanForm((current) => ({ ...current, months: event.target.value }))} /></label>
@@ -5314,19 +5346,20 @@ export default function Marketplace() {
               <button className="button button-outline" type="button" onClick={() => { setEditingSubscriptionPlanId(plan.id); setSubscriptionPlanForm({ months: String(plan.months), price_tzs: String(plan.price_tzs), price_usd: String(plan.price_usd) }); }}>Edit</button>
             </article>)}</div> : <p className="admin-empty">No subscription plans saved yet.</p>}
           </div>
+          </>}
           <div className="admin-subscription-requests">
             <div className="admin-queue-heading"><div><span>PAYMENT CONFIRMATION</span><h3>Pending user requests</h3></div><strong>{pendingSubscriptions.length}</strong></div>
-            {pendingSubscriptions.length ? <div className="admin-subscription-request-list">{pendingSubscriptions.map((subscription) => <article className="admin-subscription-request" key={subscription.id}>
+            {pendingSubscriptions.length ? <div className="admin-subscription-request-list">{pendingSubscriptions.map((subscription) => <StaffTaskClaim type="subscription_payment" taskId={subscription.id} enabled={role === "staff"} onNotice={setNotice} key={subscription.id}>{({ canAct }) => <article className="admin-subscription-request">
               <div className="admin-subscription-request-heading"><div><strong>{subscription.account?.display_name ?? "Account"}</strong><span>{subscription.account?.username ?? "Unknown user"} · {subscription.account?.email ?? ""}</span></div><span className="admin-subscription-pending">Payment pending</span></div>
               <p>{subscription.months} month{subscription.months === 1 ? "" : "s"} · {money(Number(subscription.amount).toFixed(subscription.currency === "USD" ? 2 : 0), subscription.currency)} · Requested {new Date(subscription.requested_at).toLocaleString()}</p>
               <p><strong>Payment reference:</strong> {subscription.payment_reference || "Not provided for this older request"}</p>
               {subscription.payment_receipt_url ? <p><a href={subscription.payment_receipt_url} target="_blank" rel="noopener noreferrer">Open uploaded payment receipt</a></p> : <p>No receipt was attached to this older request.</p>}
               <label className="field-label admin-subscription-review-note">Rejection reason<textarea className="text-input" rows={2} maxLength={500} value={subscriptionRejectionNotes[subscription.id] ?? ""} onChange={(event) => setSubscriptionRejectionNotes((current) => ({ ...current, [subscription.id]: event.target.value }))} placeholder="Explain what needs to be corrected" /></label>
               <div className="admin-subscription-request-actions">
-                <button className="button button-dark" type="button" disabled={busyActions.has(`subscription-review-${subscription.id}`)} onClick={() => void reviewSubscriptionPayment(subscription, true)}>{busyActions.has(`subscription-review-${subscription.id}`) ? "Updating…" : "Confirm payment"}</button>
-                <button className="button button-outline" type="button" disabled={busyActions.has(`subscription-review-${subscription.id}`) || !(subscriptionRejectionNotes[subscription.id] ?? "").trim()} onClick={() => void reviewSubscriptionPayment(subscription, false)}>Reject request</button>
+                <button className="button button-dark" type="button" disabled={!canAct || busyActions.has(`subscription-review-${subscription.id}`)} onClick={() => void reviewSubscriptionPayment(subscription, true)}>{busyActions.has(`subscription-review-${subscription.id}`) ? "Updating…" : "Confirm payment"}</button>
+                <button className="button button-outline" type="button" disabled={!canAct || busyActions.has(`subscription-review-${subscription.id}`) || !(subscriptionRejectionNotes[subscription.id] ?? "").trim()} onClick={() => void reviewSubscriptionPayment(subscription, false)}>Reject request</button>
               </div>
-            </article>)}</div> : <p className="admin-empty">No subscription payments are waiting for confirmation.</p>}
+            </article>}</StaffTaskClaim>)}</div> : <p className="admin-empty">No subscription payments are waiting for confirmation.</p>}
           </div>
         </section>}
       </div>

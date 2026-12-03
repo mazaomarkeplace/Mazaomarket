@@ -127,8 +127,9 @@ declare
   approved_subscription public.account_subscriptions%rowtype;
   subscription_start timestamptz;
 begin
-  if not exists (select 1 from public.profiles where id = p_admin_id and role = 'admin') then
-    raise exception 'Admin access required' using errcode = '42501';
+  if not exists (select 1 from public.profiles where id = p_admin_id and role = 'admin')
+    and not public.staff_has_permission(p_admin_id, 'subscription_payment_confirmations') then
+    raise exception 'Active subscription payment confirmation access is required' using errcode = '42501';
   end if;
 
   if not p_approved and char_length(trim(coalesce(p_review_note, ''))) = 0 then

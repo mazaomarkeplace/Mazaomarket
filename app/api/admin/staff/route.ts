@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { sendGmailEmail } from "@/lib/gmail";
 import { getPublicAppUrl } from "@/lib/public-app-url";
-import { isStaffPermission } from "@/lib/staff-permissions";
+import { isStaffAccountActionPermission, isStaffPermission } from "@/lib/staff-permissions";
 import { createSupabaseAdminClient } from "@/lib/supabase-admin";
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -46,6 +46,14 @@ export async function GET(request: Request) {
   const access = await getOwner(request);
   if (!access.owner) return access.response;
   const { owner } = access;
+  if (new URL(request.url).searchParams.get("rolesOnly") === "true") {
+    const { data: roles, error } = await owner.admin.from("staff_roles").select("name, permissions").order("name");
+    if (error) {
+      console.error("Could not load staff role details.", error);
+      return NextResponse.json({ error: "Could not load staff role details." }, { status: 503 });
+    }
+    return NextResponse.json({ roles: roles ?? [] }, { headers: { "Cache-Control": "no-store" } });
+  }
 
   const [
     { data: staff, error: staffError },
@@ -190,6 +198,9 @@ export async function POST(request: Request) {
     const permissions = Array.isArray(body.permissions) ? [...new Set(body.permissions)] : [];
     if (name.length < 2 || name.length > 80 || !permissions.length || !permissions.every(isStaffPermission)) {
       return NextResponse.json({ error: "Enter a role name and choose at least one valid permission." }, { status: 400 });
+    }
+    if (permissions.some(isStaffAccountActionPermission) && !permissions.includes("accounts")) {
+      return NextResponse.json({ error: "Account action permissions require Seller/Buyer Accounts access on the role." }, { status: 400 });
     }
     const { data: role, error: roleError } = await owner.admin.from("staff_roles")
       .insert({ name, permissions, created_by: owner.userId })
@@ -349,6 +360,28 @@ export async function PATCH(request: Request) {
   const { owner } = access;
   const body = await readBody(request);
   if (!body) return NextResponse.json({ error: "Invalid staff update." }, { status: 400 });
+  if (body.action === "set_account_role_permission") {
+    const roleId = typeof body.roleId === "number" ? body.roleId : Number(body.roleId);
+    const permission = body.permission;
+    if (!Number.isSafeInteger(roleId) || roleId < 1
+      || (permission !== "account_status_management" && permission !== "account_deletion")
+      || typeof body.enabled !== "boolean") {
+      return NextResponse.json({ error: "Choose a valid role and account permission." }, { status: 400 });
+    }
+    const { error } = await owner.admin.rpc("set_staff_role_account_permission", {
+      p_role_id: roleId,
+      p_permission: permission,
+      p_enabled: body.enabled,
+      p_actor_user_id: owner.userId,
+    });
+    if (error?.code === "P0002") return NextResponse.json({ error: "Staff role not found." }, { status: 404 });
+    if (error?.code === "22023") return NextResponse.json({ error: error.message }, { status: 400 });
+    if (error) {
+      console.error("Could not update staff account permissions.", error);
+      return NextResponse.json({ error: "Could not update the role's account permissions." }, { status: 503 });
+    }
+    return NextResponse.json({ ok: true });
+  }
   if (body.action === "update_role") {
     const roleId = typeof body.roleId === "number" ? body.roleId : Number(body.roleId);
     const name = typeof body.name === "string" ? body.name.trim() : "";
@@ -356,6 +389,9 @@ export async function PATCH(request: Request) {
     if (!Number.isSafeInteger(roleId) || roleId < 1 || name.length < 2 || name.length > 80
       || !permissions.length || !permissions.every(isStaffPermission)) {
       return NextResponse.json({ error: "Enter a role name and choose at least one valid permission." }, { status: 400 });
+    }
+    if (permissions.some(isStaffAccountActionPermission) && !permissions.includes("accounts")) {
+      return NextResponse.json({ error: "Account action permissions require Seller/Buyer Accounts access on the role." }, { status: 400 });
     }
     const { error } = await owner.admin.rpc("update_unassigned_staff_role", {
       p_role_id: roleId,
