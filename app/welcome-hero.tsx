@@ -235,6 +235,8 @@ export default function WelcomeHero({
         width: `${previewActionTrackSize.viewportWidth}px`,
         height: `${previewActionTrackSize.heroHeight}px`,
         maxWidth: "none",
+        border: 0,
+        borderRadius: 0,
       }
     : style;
 
