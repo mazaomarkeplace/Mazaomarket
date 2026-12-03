@@ -48,6 +48,25 @@ function parseStaffRoleDetails(value: unknown): StaffRoleDetails[] {
     return [{ name: entry.name, permissions: entry.permissions }];
   });
 }
+function getPublicHeaderStyle(settings: WelcomeHeroSettings | null): CSSProperties & Record<`--site-header-brand-${string}`, string | number> {
+  const desktopScale = (settings?.publicHeaderDesktopScale ?? 100) / 100;
+  const mobileScale = (settings?.publicHeaderMobileScale ?? 100) / 100;
+  return {
+    "--site-header-brand-font-size": `${24 * desktopScale}px`,
+    "--site-header-brand-icon-size": `${30 * desktopScale}px`,
+    "--site-header-brand-gap": `${9 * desktopScale}px`,
+    "--site-header-brand-tablet-font-size": `${21 * desktopScale}px`,
+    "--site-header-brand-mobile-font-size": `${16 * mobileScale}px`,
+    "--site-header-brand-mobile-icon-size": `${22 * mobileScale}px`,
+    "--site-header-brand-mobile-gap": `${5 * mobileScale}px`,
+  };
+}
+function getPublicHeaderBrandPositionStyle(settings: WelcomeHeroSettings | null): CSSProperties & Record<`--site-header-brand-${string}`, string | number> {
+  return {
+    "--site-header-brand-desktop-position": `${settings?.publicHeaderDesktopPosition ?? 0}%`,
+    "--site-header-brand-mobile-position": `${settings?.publicHeaderMobilePosition ?? 0}%`,
+  };
+}
 type CertificateSubmission = { id: string; kind: CertificateKind; status: CertificateStatus; review_message: string | null; file_name: string; signed_url: string; created_at: string };
 type AdminCertificate = CertificateSubmission & { website_user_id: string; account?: { username: string; display_name: string; email?: string } };
 type Seller = { id: number; user_id?: string; is_own?: boolean; website_account_seller?: boolean; reservation_status?: string | null; marketplace_state?: string; is_active?: boolean; produce: string; color?: string; comment?: string; listing_type?: ListingType; weight: string; unit: Unit; smallest_package_weight?: string; largest_package_weight?: string; package_weight_unit?: PackageWeightUnit; seller_price?: string; platform_fee_rate?: number; platform_fee_amount?: string; price: string; currency: Currency; seller: string; location: string; country?: string; region?: string; district?: string; street?: string; email: string; phone: string; image: string; image_path?: string | null; image_gallery_paths?: string[]; image_gallery?: string[]; product_certificate_path?: string | null; product_certificate_url?: string | null; verified_seller?: boolean; accent: string; status: SubmissionStatus; review_message?: string | null };
@@ -4388,11 +4407,11 @@ export default function Marketplace() {
       <button type="button" onClick={() => window.location.reload()}>Reload to update</button>
     </div>}
     <div className="prototype-bar" style={{ display: 'none' }} aria-hidden="true" />
-    <header className="site-header">
+    <header className="site-header" style={getPublicHeaderStyle(welcomeHeroSettings)}>
       <div className="header-left"><div className="menu-wrap">
         <button className="icon-button menu-trigger" type="button" aria-label={menuOpen ? "Close menu" : "Open menu"} aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>{menuOpen ? <X size={21} /> : <Menu size={22} />}</button>
         {menuOpen && <><button className="menu-dismiss" aria-label="Close menu" onClick={() => setMenuOpen(false)} /><div className="menu-popover"><span className="menu-kicker">YOUR ACCOUNT</span>{user ? <><button type="button" onClick={() => openDialog("submissions")}>My submissions {accountSubmissionEntries.length > 0 && <span className="account-menu-count" aria-label={`${accountSubmissionEntries.length} pending or rejected submissions`}><strong>{accountSubmissionEntries.length}</strong></span>}<ArrowUpRight size={15} /></button><button type="button" onClick={() => { setDialog("support"); setMenuOpen(false); }}>Help / Contact admin <ArrowUpRight size={15} /></button>{role === "user" && <>        <button type="button" onClick={() => { setDialog("commerce"); setMenuOpen(false); }}>Orders and Cart <span className="account-menu-counts"><small><strong>{privateOffersCount}</strong> offers</small><small><strong>{buyerOpenOrdersCount}</strong> buying active</small><small><strong>{sellerOpenOrdersCount}</strong> selling active</small><small><strong>{cartListingAccountId === userId ? cartListingIds.size : 0}</strong> cart</small></span></button><button type="button" onClick={() => { setDialog("bank-information"); setMenuOpen(false); }}>Bank Information <ArrowUpRight size={15} /></button><button type="button" onClick={() => { setDialog("subscription"); setMenuOpen(false); void loadUserSubscriptions(); }}>Subscription <ArrowUpRight size={15} /></button>        <button type="button" disabled={busyActions.has("load-my-market-produce")} onClick={() => void openAccountMarket("my-market-produce")}>{busyActions.has("load-my-market-produce") ? "Loading produce…" : <>Selling <span className="account-menu-count"><strong>{sellingCount}</strong><small>listed</small></span></>}</button><button type="button" disabled={busyActions.has("load-my-wanted-produce")} onClick={() => void openAccountMarket("my-wanted-produce")}>{busyActions.has("load-my-wanted-produce") ? "Loading requests…" : <>Buying <span className="account-menu-count"><strong>{buyingCount}</strong><small>requests</small></span></>}</button><button type="button" onClick={() => void openAccountLicences()}>My licence <ArrowUpRight size={15} /></button></>}<button type="button" onClick={() => openDialog("signout")}>Sign out <ArrowUpRight size={15} /></button></> : <><button type="button" disabled={accountCreationDisabled} onClick={openAccountCreation}>{accountCreationDisabled ? "Account creation suspended" : <>Create account <ArrowUpRight size={15} /></>}</button><button type="button" onClick={() => openDialog("signin")}>Sign in <ArrowUpRight size={15} /></button></>}{siteContentLoaded && swahiliEnabled && <div className="menu-language"><span>Language</span><button className={`language-switch${language === "sw" ? " is-swahili" : ""}`} type="button" role="switch" aria-checked={language === "sw"} aria-label={`Language: ${language === "sw" ? "Swahili" : "English"}. Switch to ${language === "sw" ? "English" : "Swahili"}`} onClick={() => chooseLanguage(language === "sw" ? "en" : "sw")}><span>English</span><span>Swahili</span><span className="language-switch-thumb" aria-hidden="true" /></button></div>}<div className="menu-foot"><ShieldCheck size={15} /> One account. Buy or sell.</div></div></>}
-      </div><a className="wordmark" href="#top" aria-label="Mazaomarket home"><Wheat size={30} aria-hidden="true" /><span>mazao<span className="wordmark-market">market</span></span></a></div>
+      </div><div className="site-header-brand-track"><a className="wordmark" href="#top" aria-label="Mazaomarket home" style={getPublicHeaderBrandPositionStyle(welcomeHeroSettings)}><Wheat size={30} aria-hidden="true" /><span>mazao<span className="wordmark-market">market</span></span></a></div></div>
       <div className="header-search"><Search size={17} /><input aria-label="Search products and locations" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search products and places" /><kbd>/</kbd></div>
       {user && <div className="header-actions"><div className="user-chip" title={displayName}><span className="user-avatar">{displayName.slice(0, 2).toUpperCase()}</span><span className="user-chip-identity" data-no-translate>{displayName}</span></div></div>}
     </header>
