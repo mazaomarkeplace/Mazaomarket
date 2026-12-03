@@ -94,6 +94,10 @@
 
 .market-welcome-request-action { left: var(--welcome-desktop-request-x, 0%); top: var(--welcome-desktop-request-y, 85%); transform: translate(calc(0% - var(--welcome-desktop-request-x, 0%)), calc(0% - var(--welcome-desktop-request-y, 85%))); }
 
+.market-welcome-hero.is-preview:not(.is-preview-mobile) .market-welcome-sell-action { left: calc(var(--welcome-desktop-sell-x, 0%) + var(--welcome-preview-sell-x-offset, 0px)); top: calc(var(--welcome-desktop-sell-y, 85%) + var(--welcome-preview-sell-y-offset, 0px)); }
+
+.market-welcome-hero.is-preview:not(.is-preview-mobile) .market-welcome-request-action { left: calc(var(--welcome-desktop-request-x, 0%) + var(--welcome-preview-request-x-offset, 0px)); top: calc(var(--welcome-desktop-request-y, 85%) + var(--welcome-preview-request-y-offset, 0px)); }
+
 .market-welcome-action .button { min-height: 28px; gap: 6px; padding: 4px 6px; font-size: 12px; }
 
 .market-welcome-action .button-lime { border: var(--welcome-button-border-width, 1px) solid var(--welcome-button-border-color, var(--welcome-button-color, #d2ee77)); background: var(--welcome-button-background, var(--welcome-button-color, #d2ee77)); color: var(--welcome-button-text-color, #18382e); font-weight: var(--welcome-button-font-weight, 650); box-shadow: 0 3px 12px var(--welcome-button-shadow, rgba(0, 0, 0, .2)); }

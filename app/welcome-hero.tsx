@@ -144,6 +144,76 @@ export default function WelcomeHero({
     };
   }, [preview, settings.heightMode]);
 
+  useEffect(() => {
+    if (!preview || previewMobile) return;
+    const hero = heroRef.current;
+    const copy = hero?.querySelector<HTMLElement>(".market-welcome-copy");
+    if (!hero || !copy) return;
+
+    const updateActionOffsets = () => {
+      const viewportWidth = document.documentElement.clientWidth;
+      const viewportHeight = document.documentElement.clientHeight;
+      const horizontalInset = Math.max(32, Math.min(68, window.innerWidth * 0.05));
+      const compactDesktopHeader = window.matchMedia(
+        "(min-width: 651px) and (max-height: 1000px)",
+      ).matches;
+      const headerHeight = window.matchMedia("(min-width: 651px)").matches
+        ? compactDesktopHeader
+          ? Math.max(52, Math.min(64, window.innerHeight * 0.075))
+          : 76
+        : 64;
+      const targetHeroHeight = settings.heightMode === "full-screen"
+        ? viewportHeight
+        : settings.heightMode === "fit-screen"
+          ? Math.max(360, viewportHeight - headerHeight)
+          : Math.max(360, Math.min(470, window.innerWidth * 0.39));
+      const targetCopyWidth = viewportWidth - horizontalInset * 2;
+      const targetCopyHeight = targetHeroHeight - horizontalInset * 2;
+      const copyBounds = copy.getBoundingClientRect();
+      const horizontalDifference = targetCopyWidth - copyBounds.width;
+      const verticalDifference = targetCopyHeight - copyBounds.height;
+
+      hero.style.setProperty(
+        "--welcome-preview-sell-x-offset",
+        `${horizontalDifference * settings.desktopSellButtonHorizontalPosition / 100}px`,
+      );
+      hero.style.setProperty(
+        "--welcome-preview-sell-y-offset",
+        `${verticalDifference * settings.desktopSellButtonVerticalPosition / 100}px`,
+      );
+      hero.style.setProperty(
+        "--welcome-preview-request-x-offset",
+        `${horizontalDifference * settings.desktopRequestButtonHorizontalPosition / 100}px`,
+      );
+      hero.style.setProperty(
+        "--welcome-preview-request-y-offset",
+        `${verticalDifference * settings.desktopRequestButtonVerticalPosition / 100}px`,
+      );
+    };
+
+    updateActionOffsets();
+    const observer = new ResizeObserver(updateActionOffsets);
+    observer.observe(hero);
+    observer.observe(copy);
+    window.addEventListener("resize", updateActionOffsets);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", updateActionOffsets);
+      hero.style.removeProperty("--welcome-preview-sell-x-offset");
+      hero.style.removeProperty("--welcome-preview-sell-y-offset");
+      hero.style.removeProperty("--welcome-preview-request-x-offset");
+      hero.style.removeProperty("--welcome-preview-request-y-offset");
+    };
+  }, [
+    preview,
+    previewMobile,
+    settings.desktopRequestButtonHorizontalPosition,
+    settings.desktopRequestButtonVerticalPosition,
+    settings.desktopSellButtonHorizontalPosition,
+    settings.desktopSellButtonVerticalPosition,
+    settings.heightMode,
+  ]);
+
   return <section
     ref={heroRef}
     className={`market-welcome-hero${slides.length > 0 ? " has-slides" : ""}${preview ? " is-preview" : ""}${previewMobile ? " is-preview-mobile" : ""}`}
