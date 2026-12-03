@@ -192,6 +192,8 @@
 
 .admin-welcome-hero-preview { width: 100%; }
 
+.admin-welcome-hero-preview .market-welcome-hero.is-preview:not(.is-preview-mobile) { width: 100vw; max-width: 100vw; margin-left: calc(50% - 50vw); }
+
 .admin-welcome-hero-preview.is-mobile { width: min(100%, 390px); justify-self: center; }
 
 .admin-public-header-preview { width: 100%; height: 76px; display: flex; align-items: center; gap: 20px; padding: 0 24px; overflow: hidden; border: 1px solid var(--line); background: #fcfcf9; }
