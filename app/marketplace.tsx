@@ -9,6 +9,7 @@ import type { Session } from "@supabase/supabase-js";
 
 import AdminMarketplaceOrders from "./admin-marketplace-orders";
 import AdminStaffManagement from "./admin-staff-management";
+import AdminWelcomeHeroEditor from "./admin-welcome-hero-editor";
 import BankInformationPanel from "./bank-information-panel";
 import AdminPaymentInstructions from "./admin-payment-instructions";
 import AdminOrderTimeLimits from "./admin-order-time-limits";
@@ -19,12 +20,14 @@ import StaffTaskClaim from "./staff-task-claim";
 import StaffAdminChat from "./staff-admin-chat";
 import CommercePanel from "./commerce-panel";
 import PrivateOfferForm from "./private-offer-form";
+import WelcomeHero from "./welcome-hero";
 import { getSupabaseBrowserClient, isSupabaseConfigured, SUPABASE_PASSWORD_RECOVERY_KEY, SUPABASE_PASSWORD_RECOVERY_LIFETIME } from "@/lib/supabase";
 import { clearWebsiteSessionToken, fetchWithWebsiteSession, getWebsiteSessionToken, setWebsiteSessionToken } from "@/lib/client-website-session";
 import { applyVisibleTranslations, type Language, type TranslationPair } from "@/lib/translations";
 import { calculateListingPrice } from "@/lib/listing-pricing";
 import { MARKET_TIME_ZONE, type MarketHoursSchedule } from "@/lib/market-hours";
 import { isStaffPermission, STAFF_PERMISSION_OPTIONS, type StaffPermission } from "@/lib/staff-permissions";
+import { parsePublicWelcomeHeroSettings, type WelcomeHeroSettings } from "@/lib/welcome-hero";
 
 type Unit = "kg" | "tons" | "bags";
 type PackageWeightUnit = "kg";
@@ -463,14 +466,15 @@ async function loadAdminTranslations(accessToken: string): Promise<TranslationPa
   return result.translations as TranslationPair[];
 }
 
-async function loadAdminSiteContent(accessToken: string): Promise<{ swahiliEnabled: boolean; headlineFontSize: number; sellerCardsPerColumn: number; buyerCardsPerColumn: number; accountCreationDisabled: boolean; nonAdminSignInDisabled: boolean; homepageAnnouncement: string; headlines: HomepageHeadline[] }> {
+async function loadAdminSiteContent(accessToken: string): Promise<{ swahiliEnabled: boolean; headlineFontSize: number; sellerCardsPerColumn: number; buyerCardsPerColumn: number; accountCreationDisabled: boolean; nonAdminSignInDisabled: boolean; homepageAnnouncement: string; headlines: HomepageHeadline[]; welcomeHeroHidden: boolean; welcomeHeroSettings: WelcomeHeroSettings }> {
   const response = await fetch("/api/admin/site-content", {
     headers: { Authorization: `Bearer ${accessToken}` },
     cache: "no-store",
   });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error ?? "Could not load homepage and language settings.");
-  if (typeof result.swahiliEnabled !== "boolean" || typeof result.accountCreationDisabled !== "boolean" || typeof result.nonAdminSignInDisabled !== "boolean" || typeof result.homepageAnnouncement !== "string" || !Number.isInteger(result.headlineFontSize) ||
+  const welcomeHeroSettings = parsePublicWelcomeHeroSettings(result.welcomeHeroSettings);
+  if (typeof result.swahiliEnabled !== "boolean" || typeof result.accountCreationDisabled !== "boolean" || typeof result.nonAdminSignInDisabled !== "boolean" || typeof result.homepageAnnouncement !== "string" || typeof result.welcomeHeroHidden !== "boolean" || !welcomeHeroSettings || !Number.isInteger(result.headlineFontSize) ||
     result.headlineFontSize < 24 || result.headlineFontSize > 72 || !Number.isSafeInteger(result.sellerCardsPerColumn) || result.sellerCardsPerColumn < 1 ||
     !Number.isSafeInteger(result.buyerCardsPerColumn) || result.buyerCardsPerColumn < 1 || !Array.isArray(result.headlines) ||
     !result.headlines.every((headline: unknown) =>
@@ -490,6 +494,8 @@ async function loadAdminSiteContent(accessToken: string): Promise<{ swahiliEnabl
     nonAdminSignInDisabled: result.nonAdminSignInDisabled,
     homepageAnnouncement: result.homepageAnnouncement,
     headlines: result.headlines,
+    welcomeHeroHidden: result.welcomeHeroHidden,
+    welcomeHeroSettings,
   };
 }
 
@@ -552,6 +558,8 @@ export default function Marketplace() {
   const homepageAnnouncementDirty = useRef(false);
   const [siteContentLoaded, setSiteContentLoaded] = useState(false);
   const [homepageHeadlines, setHomepageHeadlines] = useState<HomepageHeadline[]>([]);
+  const [welcomeHeroSettings, setWelcomeHeroSettings] = useState<WelcomeHeroSettings | null>(null);
+  const [welcomeHeroHidden, setWelcomeHeroHidden] = useState(false);
   const [homepageHeadlineFontSize, setHomepageHeadlineFontSize] = useState(49);
   const [homepageHeadlineFontSizeInput, setHomepageHeadlineFontSizeInput] = useState("49");
   const [sellerCardsPerColumnInput, setSellerCardsPerColumnInput] = useState("4");
@@ -1245,7 +1253,8 @@ export default function Marketplace() {
       try {
         const response = await fetch("/api/site-content", { cache: "no-store" });
         const result = await response.json();
-        if (!response.ok || typeof result.swahiliEnabled !== "boolean" || typeof result.accountCreationDisabled !== "boolean" || typeof result.nonAdminSignInDisabled !== "boolean" || typeof result.homepageAnnouncement !== "string" || !Number.isInteger(result.headlineFontSize) ||
+        const nextWelcomeHeroSettings = parsePublicWelcomeHeroSettings(result.welcomeHeroSettings);
+        if (!response.ok || typeof result.swahiliEnabled !== "boolean" || typeof result.accountCreationDisabled !== "boolean" || typeof result.nonAdminSignInDisabled !== "boolean" || typeof result.homepageAnnouncement !== "string" || typeof result.welcomeHeroHidden !== "boolean" || !nextWelcomeHeroSettings || !Number.isInteger(result.headlineFontSize) ||
           result.headlineFontSize < 24 || result.headlineFontSize > 72 || !Number.isSafeInteger(result.sellerCardsPerColumn) || result.sellerCardsPerColumn < 1 ||
           !Number.isSafeInteger(result.buyerCardsPerColumn) || result.buyerCardsPerColumn < 1 || !Array.isArray(result.headlines)) {
           throw new Error(result.error ?? "Could not load homepage and language settings.");
@@ -1255,6 +1264,8 @@ export default function Marketplace() {
         setAccountCreationDisabled(Boolean(result.accountCreationDisabled));
         setNonAdminSignInDisabled(Boolean(result.nonAdminSignInDisabled));
         setHomepageAnnouncement(typeof result.homepageAnnouncement === "string" ? result.homepageAnnouncement : "");
+        setWelcomeHeroSettings(nextWelcomeHeroSettings);
+        setWelcomeHeroHidden(result.welcomeHeroHidden);
         setHomepageHeadlineFontSize(result.headlineFontSize);
         setHomepageHeadlineFontSizeInput(String(result.headlineFontSize));
         setSellerCardsPerColumn(result.sellerCardsPerColumn);
@@ -1567,6 +1578,8 @@ export default function Marketplace() {
                 setNonAdminSignInDisabled(siteContent.nonAdminSignInDisabled);
                 setHomepageAnnouncement(siteContent.homepageAnnouncement);
                 if (!homepageAnnouncementDirty.current) setHomepageAnnouncementDraft(siteContent.homepageAnnouncement);
+                setWelcomeHeroSettings(siteContent.welcomeHeroSettings);
+                setWelcomeHeroHidden(siteContent.welcomeHeroHidden);
                 setHomepageHeadlineFontSize(siteContent.headlineFontSize);
                 setHomepageHeadlineFontSizeInput(String(siteContent.headlineFontSize));
                 setSellerCardsPerColumn(siteContent.sellerCardsPerColumn);
@@ -2627,6 +2640,28 @@ export default function Marketplace() {
         setNotice(result.homepageAnnouncement ? "Homepage announcement saved." : "Homepage announcement cleared.");
       } catch (error) {
         setNotice(error instanceof Error ? error.message : "Could not save the homepage message.");
+      }
+    });
+  };
+  const updateWelcomeHeroVisibility = async (hidden: boolean) => {
+    await withProgress("welcome-hero-visibility", async () => {
+      try {
+        const { data: { session }, error } = await getSupabaseBrowserClient().auth.getSession();
+        if (error) throw error;
+        if (!session) throw new Error("Admin session expired.");
+        const response = await fetch("/api/admin/site-content", {
+          method: "PATCH",
+          headers: { Authorization: ["Bearer", session.access_token].join(" "), "Content-Type": "application/json" },
+          body: JSON.stringify({ welcomeHeroHidden: hidden }),
+        });
+        const result = await response.json();
+        if (!response.ok || typeof result.welcomeHeroHidden !== "boolean") {
+          throw new Error(result.error ?? "Could not update the welcome hero visibility.");
+        }
+        setWelcomeHeroHidden(result.welcomeHeroHidden);
+        setNotice(result.welcomeHeroHidden ? "Homepage hero hidden." : "Homepage hero shown.");
+      } catch (error) {
+        setNotice(error instanceof Error ? error.message : "Could not update the welcome hero visibility.");
       }
     });
   };
@@ -3792,7 +3827,7 @@ export default function Marketplace() {
                 <button className={activeAdminPanel === "payment-instructions" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("payment-instructions"); setAdminMenuOpen(false); }}>Buyer payment instructions</button>
                 <button className={activeAdminPanel === "translations" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("translations"); setAdminMenuOpen(false); }}>English–Swahili translations</button>
                 <button className={activeAdminPanel === "user-guide" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("user-guide"); setAdminMenuOpen(false); }}>Buyer &amp; Seller Guide</button>
-                <button className={activeAdminPanel === "homepage" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("homepage"); setAdminMenuOpen(false); }}>Homepage headlines</button>
+                <button className={activeAdminPanel === "homepage" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("homepage"); setAdminMenuOpen(false); }}>Homepage display</button>
                 <button className={activeAdminPanel === "market-hours" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("market-hours"); setAdminMenuOpen(false); }}>Market hours</button>
                 <button className={activeAdminPanel === "orders" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("orders"); setAdminMenuOpen(false); }}>Marketplace orders<span aria-label={`${marketplaceOrdersNeedingAction} orders needing admin action`}>{marketplaceOrdersNeedingAction}</span></button>
                 <button className={activeAdminPanel === "listing-fee" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("listing-fee"); setAdminMenuOpen(false); }}>New produce listing fee</button>
@@ -3826,7 +3861,7 @@ export default function Marketplace() {
                 {staffCan("accounts") && <button className={activeAdminPanel === "accounts" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("accounts"); setAdminMenuOpen(false); }}>Accounts<span>{websiteAccounts.length}</span></button>}
                 {staffCan("customer_support") && <button className={activeAdminPanel === "support" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("support"); setAdminMenuOpen(false); }}>Support inbox</button>}
                 {staffCan("translations") && <button className={activeAdminPanel === "translations" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("translations"); setAdminMenuOpen(false); }}>English–Swahili translations</button>}
-                {staffCan("homepage_headlines") && <button className={activeAdminPanel === "homepage" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("homepage"); setAdminMenuOpen(false); }}>Homepage headlines</button>}
+                {staffCan("homepage_headlines") && <button className={activeAdminPanel === "homepage" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("homepage"); setAdminMenuOpen(false); }}>Homepage display</button>}
                 {staffCanOrders && <button className={activeAdminPanel === "orders" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("orders"); setAdminMenuOpen(false); }}>Marketplace orders<span aria-label={`${marketplaceOrdersNeedingAction} orders needing admin action`}>{marketplaceOrdersNeedingAction}</span></button>}
                 {staffCan("delivery_confirmation") && <button className={activeAdminPanel === "delivery" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("delivery"); setAdminMenuOpen(false); }}>Delivery confirmation</button>}
               </>}
@@ -4144,6 +4179,13 @@ export default function Marketplace() {
           {translationPairs.length ? <div className="admin-translation-list">{translationPairs.map((pair) => <StaffTaskClaim type="translation_pair" taskId={pair.id} enabled={role === "staff"} onNotice={setNotice} key={pair.id}>{({ canAct }) => <article className="admin-translation-row"><div><strong>{pair.english_phrase}</strong><span>{pair.swahili_phrase}</span></div><button className="button button-outline" type="button" disabled={!canAct} onClick={() => { setEditingTranslationId(pair.id); setTranslationForm({ english_phrase: pair.english_phrase, swahili_phrase: pair.swahili_phrase }); }}>Edit</button><button className="button button-danger" type="button" disabled={!canAct || busyActions.has(`translation-delete-${pair.id}`)} onClick={() => void deleteTranslation(pair)}>{busyActions.has(`translation-delete-${pair.id}`) ? "Deleting…" : "Delete"}</button></article>}</StaffTaskClaim>)}</div> : <p className="admin-empty">No translation pairs have been added.</p>}
         </section>}
         {activeAdminPanel === "homepage" && (role === "admin" || staffCan("homepage_headlines")) && <section className="admin-homepage-panel" aria-labelledby="admin-homepage-headlines-heading">
+          {role === "admin" && welcomeHeroSettings && <AdminWelcomeHeroEditor
+            savedSettings={welcomeHeroSettings}
+            hidden={welcomeHeroHidden}
+            visibilityDisabled={!siteContentLoaded || busyActions.has("welcome-hero-visibility")}
+            onToggleVisibility={(hidden) => void updateWelcomeHeroVisibility(hidden)}
+            onSaved={setWelcomeHeroSettings}
+          />}
           <div className="admin-queue-heading"><div><span>HOMEPAGE DISPLAY</span><h2 id="admin-homepage-headlines-heading">Rotating headline phrases</h2></div><strong>{homepageHeadlines.length}</strong></div>
           <StaffTaskClaim type="homepage_setting" taskId="homepage" enabled={role === "staff"} onNotice={setNotice}>{({ canAct }) => <div>
           <p className="admin-translation-help">Add the regular and highlighted parts separately. The highlighted part uses the homepage’s green accent. Saved phrases scroll continuously across the homepage; if all are deleted, the homepage shows no headline.</p>
@@ -4356,6 +4398,16 @@ export default function Marketplace() {
     </header>
 
     <div className="market-content" id="top">
+      {welcomeHeroSettings && !welcomeHeroHidden && <WelcomeHero
+        settings={welcomeHeroSettings}
+        marketHoursLoaded={marketHoursLoaded}
+        marketHoursError={marketHoursError}
+        marketIsOpen={marketIsOpen}
+        onSellProduce={() => void openListing("sell")}
+        onPostRequest={() => void openListing("buy")}
+        sellBusy={busyActions.has("open-sell")}
+        postRequestBusy={busyActions.has("open-buy")}
+      />}
       {homepageAnnouncement && <div className="market-announcement" role="status"><span>{homepageAnnouncement}</span></div>}
       <section className="market-intro">
         <div className={`market-intro-heading${homepageHeadlineOverflowing ? " is-overflowing" : ""}`} ref={homepageHeadlineWindowRef}>

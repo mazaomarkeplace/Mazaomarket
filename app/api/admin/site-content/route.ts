@@ -4,6 +4,7 @@ import { getAdminClient } from "@/lib/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase-admin";
 import { getStaffAccess } from "@/lib/staff-auth";
 import { ownsStaffTaskClaim } from "@/lib/staff-task-claims";
+import { addWelcomeHeroImageUrls, parseWelcomeHeroSettings, WELCOME_HERO_BUCKET } from "@/lib/welcome-hero";
 
 function readObject(body: unknown): Record<string, unknown> | null {
   return typeof body === "object" && body !== null && !Array.isArray(body)
@@ -39,11 +40,14 @@ export async function GET(request: Request) {
 
     const admin = createSupabaseAdminClient();
     const [{ data: settings, error: settingsError }, { data: headlines, error: headlinesError }] = await Promise.all([
-      admin.from("marketplace_settings").select("swahili_enabled, homepage_headline_font_size, seller_cards_per_column, buyer_cards_per_column, account_creation_disabled, non_admin_sign_in_disabled, homepage_announcement").eq("id", true).single(),
+      admin.from("marketplace_settings").select("swahili_enabled, homepage_headline_font_size, seller_cards_per_column, buyer_cards_per_column, account_creation_disabled, non_admin_sign_in_disabled, homepage_announcement, welcome_hero_hidden, welcome_hero_settings").eq("id", true).single(),
       admin.from("homepage_headlines").select("id, main_phrase, accent_phrase").order("created_at", { ascending: true }).order("id", { ascending: true }),
     ]);
     if (settingsError) throw settingsError;
     if (headlinesError) throw headlinesError;
+    const welcomeHeroSettings = parseWelcomeHeroSettings(settings.welcome_hero_settings, true);
+    if (!welcomeHeroSettings) throw new Error("Saved welcome hero settings are invalid.");
+    const heroStorage = admin.storage.from(WELCOME_HERO_BUCKET);
     return NextResponse.json({
       swahiliEnabled: settings.swahili_enabled,
       headlineFontSize: settings.homepage_headline_font_size,
@@ -53,6 +57,8 @@ export async function GET(request: Request) {
       nonAdminSignInDisabled: settings.non_admin_sign_in_disabled ?? false,
       homepageAnnouncement: settings.homepage_announcement ?? "",
       headlines: headlines ?? [],
+      welcomeHeroHidden: settings.welcome_hero_hidden,
+      welcomeHeroSettings: addWelcomeHeroImageUrls(welcomeHeroSettings, (path) => heroStorage.getPublicUrl(path).data.publicUrl),
     }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ error: "Could not load homepage and language settings." }, { status: 503 });
@@ -89,6 +95,15 @@ export async function PATCH(request: Request) {
         .single();
       if (error) throw error;
       return NextResponse.json({ nonAdminSignInDisabled: data.non_admin_sign_in_disabled }, { headers: { "Cache-Control": "no-store" } });
+    }
+    if (typeof values?.welcomeHeroHidden === "boolean") {
+      const { data, error } = await createSupabaseAdminClient().from("marketplace_settings")
+        .update({ welcome_hero_hidden: values.welcomeHeroHidden })
+        .eq("id", true)
+        .select("welcome_hero_hidden")
+        .single();
+      if (error) throw error;
+      return NextResponse.json({ welcomeHeroHidden: data.welcome_hero_hidden }, { headers: { "Cache-Control": "no-store" } });
     }
     if (values?.signOutAllUsers === true) {
       const admin = createSupabaseAdminClient();
