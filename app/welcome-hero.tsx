@@ -40,6 +40,7 @@ export default function WelcomeHero({
 }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [rotationPaused, setRotationPaused] = useState(false);
+  const [previewActionTrackWidth, setPreviewActionTrackWidth] = useState<number | null>(null);
   const heroRef = useRef<HTMLElement>(null);
   const slides = settings.slides;
   const activeSlide = slides.length > 0 ? slides[activeIndex % slides.length] : undefined;
@@ -144,6 +145,32 @@ export default function WelcomeHero({
     };
   }, [preview, settings.heightMode]);
 
+  useEffect(() => {
+    if (!preview || previewMobile) return;
+
+    const hero = heroRef.current;
+    const copy = hero?.querySelector<HTMLElement>(".market-welcome-copy");
+    if (!hero || !copy) return;
+
+    const updateActionTrackWidth = () => {
+      const viewportWidth = document.documentElement.clientWidth;
+      const liveCopyWidth = window.matchMedia("(max-width: 650px)").matches
+        ? viewportWidth - 40
+        : viewportWidth - Math.max(32, Math.min(68, window.innerWidth * 0.05)) * 2;
+      setPreviewActionTrackWidth((current) => current === liveCopyWidth ? current : liveCopyWidth);
+    };
+
+    updateActionTrackWidth();
+    const observer = new ResizeObserver(updateActionTrackWidth);
+    observer.observe(hero);
+    observer.observe(copy);
+    window.addEventListener("resize", updateActionTrackWidth);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", updateActionTrackWidth);
+    };
+  }, [preview, previewMobile]);
+
   return <section
     ref={heroRef}
     className={`market-welcome-hero${slides.length > 0 ? " has-slides" : ""}${preview ? " is-preview" : ""}${previewMobile ? " is-preview-mobile" : ""}`}
@@ -186,17 +213,24 @@ export default function WelcomeHero({
           <p>{description}</p>
         </div>
       </div>
-      <div className="market-welcome-action market-welcome-sell-action">
-        {preview
-          ? <span className="button button-lime">{settings.sellLabel} <ArrowRight size={16} aria-hidden="true" /></span>
-          : <button className="button button-lime" type="button" disabled={sellBusy} onClick={onSellProduce}>
-            {sellBusy ? "Opening…" : <>{settings.sellLabel} <ArrowRight size={16} aria-hidden="true" /></>}
-          </button>}
-      </div>
-      <div className="market-welcome-action market-welcome-request-action">
-        <button className="button market-welcome-post-button" type="button" disabled={preview || postRequestBusy} onClick={onPostRequest}>
-          {postRequestBusy ? "Opening…" : <><Plus size={16} aria-hidden="true" /> {settings.requestLabel}</>}
-        </button>
+      <div
+        className="market-welcome-action-track"
+        style={preview && !previewMobile && previewActionTrackWidth !== null
+          ? { width: `${previewActionTrackWidth}px` }
+          : undefined}
+      >
+        <div className="market-welcome-action market-welcome-sell-action">
+          {preview
+            ? <span className="button button-lime">{settings.sellLabel} <ArrowRight size={16} aria-hidden="true" /></span>
+            : <button className="button button-lime" type="button" disabled={sellBusy} onClick={onSellProduce}>
+              {sellBusy ? "Opening…" : <>{settings.sellLabel} <ArrowRight size={16} aria-hidden="true" /></>}
+            </button>}
+        </div>
+        <div className="market-welcome-action market-welcome-request-action">
+          <button className="button market-welcome-post-button" type="button" disabled={preview || postRequestBusy} onClick={onPostRequest}>
+            {postRequestBusy ? "Opening…" : <><Plus size={16} aria-hidden="true" /> {settings.requestLabel}</>}
+          </button>
+        </div>
       </div>
       <div className="market-welcome-secondary-links">
         {settings.exploreLinkLabel.trim() && (preview

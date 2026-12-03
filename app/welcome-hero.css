@@ -90,6 +90,10 @@
 
 .market-welcome-action { position: absolute; display: flex; width: max-content; max-width: 100%; flex-wrap: wrap; align-items: center; transition: left .2s ease, top .2s ease, transform .2s ease; }
 
+.market-welcome-action-track { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+
+.market-welcome-action-track .market-welcome-action { pointer-events: auto; }
+
 .market-welcome-sell-action { left: var(--welcome-desktop-sell-x, 0%); top: var(--welcome-desktop-sell-y, 85%); transform: translate(calc(0% - var(--welcome-desktop-sell-x, 0%)), calc(0% - var(--welcome-desktop-sell-y, 85%))); }
 
 .market-welcome-request-action { left: var(--welcome-desktop-request-x, 0%); top: var(--welcome-desktop-request-y, 85%); transform: translate(calc(0% - var(--welcome-desktop-request-x, 0%)), calc(0% - var(--welcome-desktop-request-y, 85%))); }

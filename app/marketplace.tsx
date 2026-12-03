@@ -833,7 +833,7 @@ async function loadAdminTranslations(accessToken: string): Promise<TranslationPa
   return result.translations as TranslationPair[];
 }
 
-async function loadAdminSiteContent(accessToken: string): Promise<{ swahiliEnabled: boolean; headlineFontSize: number; sellerCardsPerColumn: number; buyerCardsPerColumn: number; marketplaceCardAppearance: MarketplaceCardAppearanceSettings; accountCreationDisabled: boolean; nonAdminSignInDisabled: boolean; homepageAnnouncement: string; headlines: HomepageHeadline[]; welcomeHeroHidden: boolean; welcomeHeroSettings: WelcomeHeroSettings }> {
+async function loadAdminSiteContent(accessToken: string): Promise<{ swahiliEnabled: boolean; headlineFontSize: number; headlineSpeedSeconds: number; sellerCardsPerColumn: number; buyerCardsPerColumn: number; marketplaceCardAppearance: MarketplaceCardAppearanceSettings; accountCreationDisabled: boolean; nonAdminSignInDisabled: boolean; homepageAnnouncement: string; headlines: HomepageHeadline[]; welcomeHeroHidden: boolean; welcomeHeroSettings: WelcomeHeroSettings }> {
   const response = await fetch("/api/admin/site-content", {
     headers: { Authorization: `Bearer ${accessToken}` },
     cache: "no-store",
@@ -843,7 +843,7 @@ async function loadAdminSiteContent(accessToken: string): Promise<{ swahiliEnabl
   const welcomeHeroSettings = parsePublicWelcomeHeroSettings(result.welcomeHeroSettings);
   const marketplaceCardAppearance = parseMarketplaceCardAppearanceSettings(result.marketplaceCardAppearance);
   if (typeof result.swahiliEnabled !== "boolean" || typeof result.accountCreationDisabled !== "boolean" || typeof result.nonAdminSignInDisabled !== "boolean" || typeof result.homepageAnnouncement !== "string" || typeof result.welcomeHeroHidden !== "boolean" || !welcomeHeroSettings || !Number.isInteger(result.headlineFontSize) ||
-    result.headlineFontSize < 24 || result.headlineFontSize > 72 || !Number.isSafeInteger(result.sellerCardsPerColumn) || result.sellerCardsPerColumn < 1 ||
+    result.headlineFontSize < 24 || result.headlineFontSize > 72 || !Number.isInteger(result.headlineSpeedSeconds) || result.headlineSpeedSeconds < 10 || result.headlineSpeedSeconds > 120 || !Number.isSafeInteger(result.sellerCardsPerColumn) || result.sellerCardsPerColumn < 1 ||
     !Number.isSafeInteger(result.buyerCardsPerColumn) || result.buyerCardsPerColumn < 1 || !marketplaceCardAppearance || !Array.isArray(result.headlines) ||
     !result.headlines.every((headline: unknown) =>
       typeof headline === "object" && headline !== null &&
@@ -856,6 +856,7 @@ async function loadAdminSiteContent(accessToken: string): Promise<{ swahiliEnabl
   return {
     swahiliEnabled: result.swahiliEnabled,
     headlineFontSize: result.headlineFontSize,
+    headlineSpeedSeconds: result.headlineSpeedSeconds,
     sellerCardsPerColumn: result.sellerCardsPerColumn,
     buyerCardsPerColumn: result.buyerCardsPerColumn,
     marketplaceCardAppearance,
@@ -947,6 +948,8 @@ export default function Marketplace() {
   const [welcomeHeroHidden, setWelcomeHeroHidden] = useState(false);
   const [homepageHeadlineFontSize, setHomepageHeadlineFontSize] = useState(49);
   const [homepageHeadlineFontSizeInput, setHomepageHeadlineFontSizeInput] = useState("49");
+  const [homepageHeadlineSpeedSeconds, setHomepageHeadlineSpeedSeconds] = useState(36);
+  const [homepageHeadlineSpeedSecondsInput, setHomepageHeadlineSpeedSecondsInput] = useState("36");
   const [sellerCardsPerColumnInput, setSellerCardsPerColumnInput] = useState("4");
   const [buyerCardsPerColumnInput, setBuyerCardsPerColumnInput] = useState("4");
   const [marketplaceCardAppearance, setMarketplaceCardAppearance] = useState(DEFAULT_MARKETPLACE_CARD_APPEARANCE);
@@ -1824,7 +1827,7 @@ export default function Marketplace() {
         const nextWelcomeHeroSettings = parsePublicWelcomeHeroSettings(result.welcomeHeroSettings);
         const nextMarketplaceCardAppearance = parseMarketplaceCardAppearanceSettings(result.marketplaceCardAppearance);
         if (!response.ok || typeof result.swahiliEnabled !== "boolean" || typeof result.accountCreationDisabled !== "boolean" || typeof result.nonAdminSignInDisabled !== "boolean" || typeof result.homepageAnnouncement !== "string" || typeof result.welcomeHeroHidden !== "boolean" || !nextWelcomeHeroSettings || !Number.isInteger(result.headlineFontSize) ||
-          result.headlineFontSize < 24 || result.headlineFontSize > 72 || !Number.isSafeInteger(result.sellerCardsPerColumn) || result.sellerCardsPerColumn < 1 ||
+          result.headlineFontSize < 24 || result.headlineFontSize > 72 || !Number.isInteger(result.headlineSpeedSeconds) || result.headlineSpeedSeconds < 10 || result.headlineSpeedSeconds > 120 || !Number.isSafeInteger(result.sellerCardsPerColumn) || result.sellerCardsPerColumn < 1 ||
           !Number.isSafeInteger(result.buyerCardsPerColumn) || result.buyerCardsPerColumn < 1 || !nextMarketplaceCardAppearance || !Array.isArray(result.headlines)) {
           throw new Error(result.error ?? "Could not load homepage and language settings.");
         }
@@ -1838,6 +1841,8 @@ export default function Marketplace() {
         setWelcomeHeroHidden(result.welcomeHeroHidden);
         setHomepageHeadlineFontSize(result.headlineFontSize);
         setHomepageHeadlineFontSizeInput(String(result.headlineFontSize));
+        setHomepageHeadlineSpeedSeconds(result.headlineSpeedSeconds);
+        setHomepageHeadlineSpeedSecondsInput(String(result.headlineSpeedSeconds));
         setSellerCardsPerColumn(result.sellerCardsPerColumn);
         setSellerCardsPerColumnInput(String(result.sellerCardsPerColumn));
         setBuyerCardsPerColumn(result.buyerCardsPerColumn);
@@ -2165,6 +2170,8 @@ export default function Marketplace() {
                 setWelcomeHeroHidden(siteContent.welcomeHeroHidden);
                 setHomepageHeadlineFontSize(siteContent.headlineFontSize);
                 setHomepageHeadlineFontSizeInput(String(siteContent.headlineFontSize));
+                setHomepageHeadlineSpeedSeconds(siteContent.headlineSpeedSeconds);
+                setHomepageHeadlineSpeedSecondsInput(String(siteContent.headlineSpeedSeconds));
                 setSellerCardsPerColumn(siteContent.sellerCardsPerColumn);
                 setSellerCardsPerColumnInput(String(siteContent.sellerCardsPerColumn));
                 setBuyerCardsPerColumn(siteContent.buyerCardsPerColumn);
@@ -3084,6 +3091,8 @@ export default function Marketplace() {
     if (!homepageAnnouncementDirty.current) setHomepageAnnouncementDraft(content.homepageAnnouncement);
     setHomepageHeadlineFontSize(content.headlineFontSize);
     setHomepageHeadlineFontSizeInput(String(content.headlineFontSize));
+    setHomepageHeadlineSpeedSeconds(content.headlineSpeedSeconds);
+    setHomepageHeadlineSpeedSecondsInput(String(content.headlineSpeedSeconds));
     setMarketplaceCardAppearance(content.marketplaceCardAppearance);
     setSellerCardsPerColumn(content.sellerCardsPerColumn);
     setSellerCardsPerColumnInput(String(content.sellerCardsPerColumn));
@@ -3118,6 +3127,35 @@ export default function Marketplace() {
         setNotice("Homepage headline font size saved.");
       } catch (error) {
         setNotice(error instanceof Error ? error.message : "Could not save the headline font size.");
+      }
+    });
+  };
+  const saveHomepageHeadlineSpeed = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const speedSeconds = Number(homepageHeadlineSpeedSecondsInput);
+    if (!Number.isInteger(speedSeconds) || speedSeconds < 10 || speedSeconds > 120) {
+      setNotice("Choose a phrase scroll duration between 10 and 120 seconds.");
+      return;
+    }
+    await withProgress("homepage-headline-speed", async () => {
+      try {
+        const { data: { session }, error } = await getSupabaseBrowserClient().auth.getSession();
+        if (error) throw error;
+        if (!session) throw new Error("Admin session expired.");
+        const response = await fetch("/api/admin/site-content", {
+          method: "PATCH",
+          headers: { Authorization: ["Bearer", session.access_token].join(" "), "Content-Type": "application/json" },
+          body: JSON.stringify({ headlineSpeedSeconds: speedSeconds }),
+        });
+        const result = await response.json();
+        if (!response.ok || !Number.isInteger(result.headlineSpeedSeconds) || result.headlineSpeedSeconds < 10 || result.headlineSpeedSeconds > 120) {
+          throw new Error(result.error ?? "Could not save the phrase scroll duration.");
+        }
+        setHomepageHeadlineSpeedSeconds(result.headlineSpeedSeconds);
+        setHomepageHeadlineSpeedSecondsInput(String(result.headlineSpeedSeconds));
+        setNotice("Homepage phrase scroll duration saved.");
+      } catch (error) {
+        setNotice(error instanceof Error ? error.message : "Could not save the phrase scroll duration.");
       }
     });
   };
@@ -5143,13 +5181,6 @@ export default function Marketplace() {
           {translationPairs.length ? <div className="admin-translation-list">{translationPairs.map((pair) => <StaffTaskClaim type="translation_pair" taskId={pair.id} enabled={role === "staff"} onNotice={setNotice} key={pair.id}>{({ canAct }) => <article className="admin-translation-row"><div><strong>{pair.english_phrase}</strong><span>{pair.swahili_phrase}</span></div><button className="button button-outline" type="button" disabled={!canAct} onClick={() => { setEditingTranslationId(pair.id); setTranslationForm({ english_phrase: pair.english_phrase, swahili_phrase: pair.swahili_phrase }); }}>Edit</button><button className="button button-danger" type="button" disabled={!canAct || busyActions.has(`translation-delete-${pair.id}`)} onClick={() => void deleteTranslation(pair)}>{busyActions.has(`translation-delete-${pair.id}`) ? "Deleting…" : "Delete"}</button></article>}</StaffTaskClaim>)}</div> : <p className="admin-empty">No translation pairs have been added.</p>}
         </section>}
         {activeAdminPanel === "homepage" && (role === "admin" || staffCan("homepage_headlines")) && <section className="admin-homepage-panel" aria-labelledby="admin-homepage-headlines-heading">
-          {role === "admin" && welcomeHeroSettings && <AdminWelcomeHeroEditor
-            savedSettings={welcomeHeroSettings}
-            hidden={welcomeHeroHidden}
-            visibilityDisabled={!siteContentLoaded || busyActions.has("welcome-hero-visibility")}
-            onToggleVisibility={(hidden) => void updateWelcomeHeroVisibility(hidden)}
-            onSaved={setWelcomeHeroSettings}
-          />}
           <div className="admin-queue-heading"><div><span>HOMEPAGE DISPLAY</span><h2 id="admin-homepage-headlines-heading">Rotating headline phrases</h2></div><strong>{homepageHeadlines.length}</strong></div>
           <StaffTaskClaim type="homepage_setting" taskId="homepage" enabled={role === "staff"} onNotice={setNotice}>{({ canAct }) => <div>
           <p className="admin-translation-help">Add the regular and highlighted parts separately. The highlighted part uses the homepage’s green accent. Saved phrases scroll continuously across the homepage; if all are deleted, the homepage shows no headline.</p>
@@ -5160,6 +5191,33 @@ export default function Marketplace() {
             <button className="button button-dark" type="submit" disabled={!canAct || !siteContentLoaded || busyActions.has("homepage-headline-font-size") || Number(homepageHeadlineFontSizeInput) === homepageHeadlineFontSize}>{busyActions.has("homepage-headline-font-size") ? "Saving…" : "Save font size"}</button>
             <span>Choose from 24–72 px. On narrow screens, the headline scales down to fit.</span>
           </form>
+          <form className="admin-homepage-font-size admin-homepage-headline-speed" onSubmit={(event) => void saveHomepageHeadlineSpeed(event)}>
+            <label className="field-label" htmlFor="admin-homepage-headline-speed">Phrase scroll duration (seconds)
+              <input className="text-input" id="admin-homepage-headline-speed" type="number" min={10} max={120} step={1} required value={homepageHeadlineSpeedSecondsInput} onChange={(event) => setHomepageHeadlineSpeedSecondsInput(event.target.value)} />
+            </label>
+            <button className="button button-dark" type="submit" disabled={!canAct || !siteContentLoaded || busyActions.has("homepage-headline-speed") || Number(homepageHeadlineSpeedSecondsInput) === homepageHeadlineSpeedSeconds}>{busyActions.has("homepage-headline-speed") ? "Saving…" : "Save scroll duration"}</button>
+            <span>One full loop takes this many seconds. Higher values move more slowly.</span>
+          </form>
+          {role === "admin" && (siteContentLoaded && welcomeHeroSettings
+            ? <AdminWelcomeHeroEditor
+                savedSettings={welcomeHeroSettings}
+                hidden={welcomeHeroHidden}
+                visibilityDisabled={!siteContentLoaded || busyActions.has("welcome-hero-visibility")}
+                onToggleVisibility={(hidden) => void updateWelcomeHeroVisibility(hidden)}
+                onSaved={(settings) => { setWelcomeHeroSettings(settings); setNotice("Welcome hero saved."); }}
+              />
+            : <p className="admin-translation-help">{siteContentLoaded ? "Welcome hero settings are unavailable." : "Loading welcome hero settings…"}</p>)}
+          <details className="admin-homepage-announcement-disclosure">
+            <summary className="admin-homepage-announcement-toggle">
+              <div><strong>Homepage announcement</strong><span>{!siteContentLoaded ? "Loading announcement settings…" : homepageAnnouncement ? "Message is currently displayed" : "No message is displayed"}</span></div>
+              <ChevronDown className="admin-homepage-announcement-chevron" size={17} aria-hidden="true" />
+            </summary>
+            <form className="admin-homepage-announcement-form" onSubmit={(event) => void saveHomepageAnnouncement(event)}>
+              <label className="field-label" htmlFor="admin-homepage-announcement">Message</label>
+              <textarea className="text-input" id="admin-homepage-announcement" rows={3} maxLength={500} value={homepageAnnouncementDraft} placeholder="The website is under development…" disabled={!canAct} onChange={(event) => { homepageAnnouncementDirty.current = true; setHomepageAnnouncementDraft(event.target.value); }} />
+              <div className="admin-homepage-announcement-actions"><span>{homepageAnnouncement ? "Currently displayed on the homepage" : "No homepage announcement is displayed"}</span><button className="button button-outline" type="button" disabled={!canAct || (!homepageAnnouncementDraft && !homepageAnnouncement) || busyActions.has("homepage-announcement-save")} onClick={() => void clearHomepageAnnouncement()}>Clear</button><button className="button button-dark" type="submit" disabled={!canAct || !siteContentLoaded || busyActions.has("homepage-announcement-save") || homepageAnnouncementDraft.trim() === homepageAnnouncement}>Save message</button></div>
+            </form>
+          </details>
           <form className="admin-homepage-headline-form" onSubmit={(event) => void saveHomepageHeadline(event)}>
             <label className="field-label">Regular phrase<input className="text-input" value={homepageHeadlineForm.mainPhrase} maxLength={120} placeholder="Find your next" onChange={(event) => setHomepageHeadlineForm((current) => ({ ...current, mainPhrase: event.target.value }))} /></label>
             <label className="field-label">Highlighted phrase<input className="text-input" value={homepageHeadlineForm.accentPhrase} maxLength={120} placeholder="good grains." onChange={(event) => setHomepageHeadlineForm((current) => ({ ...current, accentPhrase: event.target.value }))} /></label>
@@ -5215,17 +5273,6 @@ export default function Marketplace() {
               <button className={`admin-currency-switch${signOutAllUsersAction ? " is-on" : ""}`} type="button" role="switch" aria-checked={signOutAllUsersAction} aria-label="Sign out all users" disabled={!siteContentLoaded || busyActions.has("sign-out-all-users")} onClick={() => void signOutAllUsers()}><span /></button>
             </div>
             </>}
-            <details className="admin-homepage-announcement-disclosure">
-              <summary className="admin-homepage-announcement-toggle">
-                <div><strong>Homepage announcement</strong><span>{!siteContentLoaded ? "Loading announcement settings…" : homepageAnnouncement ? "Message is currently displayed" : "No message is displayed"}</span></div>
-                <ChevronDown className="admin-homepage-announcement-chevron" size={17} aria-hidden="true" />
-              </summary>
-              <StaffTaskClaim type="homepage_setting" taskId="homepage" enabled={role === "staff"} onNotice={setNotice}>{({ canAct }) => <form className="admin-homepage-announcement-form" onSubmit={(event) => void saveHomepageAnnouncement(event)}>
-                <label className="field-label" htmlFor="admin-homepage-announcement">Message</label>
-                <textarea className="text-input" id="admin-homepage-announcement" rows={3} maxLength={500} value={homepageAnnouncementDraft} placeholder="The website is under development…" disabled={!canAct} onChange={(event) => { homepageAnnouncementDirty.current = true; setHomepageAnnouncementDraft(event.target.value); }} />
-                <div className="admin-homepage-announcement-actions"><span>{homepageAnnouncement ? "Currently displayed on the homepage" : "No homepage announcement is displayed"}</span><button className="button button-outline" type="button" disabled={!canAct || (!homepageAnnouncementDraft && !homepageAnnouncement) || busyActions.has("homepage-announcement-save")} onClick={() => void clearHomepageAnnouncement()}>Clear</button><button className="button button-dark" type="submit" disabled={!canAct || !siteContentLoaded || busyActions.has("homepage-announcement-save") || homepageAnnouncementDraft.trim() === homepageAnnouncement}>Save message</button></div>
-              </form>}</StaffTaskClaim>
-            </details>
           </div>
           <label className="admin-account-search"><Search size={15} aria-hidden="true" /><input type="search" aria-label={role === "admin" ? "Search accounts by name, username, email, or ID" : "Search accounts by name, username, or ID"} placeholder={role === "admin" ? "Search name, username, email, or ID" : "Search name, username, or ID"} value={accountSearch} onChange={(event) => { setAccountSearch(event.target.value); setAccountPage(1); if (accountListRef.current) accountListRef.current.scrollTop = 0; }} /></label>
           <div className="admin-account-filters" aria-label="Filter accounts">
@@ -5451,6 +5498,7 @@ export default function Marketplace() {
     </header>
 
     <div className="market-content" id="top">
+      {homepageAnnouncement && <div className="market-announcement" role="status"><span>{homepageAnnouncement}</span></div>}
       {welcomeHeroSettings && !welcomeHeroHidden && <WelcomeHero
         settings={welcomeHeroSettings}
         marketHoursLoaded={marketHoursLoaded}
@@ -5461,12 +5509,14 @@ export default function Marketplace() {
         sellBusy={busyActions.has("open-sell")}
         postRequestBusy={busyActions.has("open-buy")}
       />}
-      {homepageAnnouncement && <div className="market-announcement" role="status"><span>{homepageAnnouncement}</span></div>}
       <section className="market-intro" id="marketplace">
         <div className={`market-intro-heading${homepageHeadlineOverflowing ? " is-overflowing" : ""}`} ref={homepageHeadlineWindowRef}>
           <div
             className="market-intro-heading-track"
-            style={{ "--homepage-headline-cycle": `${-100 / homepageHeadlineRepeatCount}%` } as CSSProperties & { "--homepage-headline-cycle": string }}
+            style={{
+              "--homepage-headline-cycle": `${-100 / homepageHeadlineRepeatCount}%`,
+              "--homepage-headline-duration": `${homepageHeadlineSpeedSeconds}s`,
+            } as CSSProperties & { "--homepage-headline-cycle": string; "--homepage-headline-duration": string }}
           >
             {homepageHeadlineOverflowing && Array.from({ length: homepageHeadlineRepeatCount }, (_, copyIndex) => (
               <div className="market-intro-heading-group" key={`homepage-headlines-${copyIndex}`} ref={copyIndex === 0 ? homepageHeadlineGroupRef : undefined} aria-hidden={copyIndex > 0}>
