@@ -4,6 +4,7 @@ import { getAdminClient } from "@/lib/admin-auth";
 import { createSupabaseAdminClient, createTypedSupabaseAdminClient } from "@/lib/supabase-admin";
 import { getStaffAccess } from "@/lib/staff-auth";
 import { ownsStaffTaskClaim } from "@/lib/staff-task-claims";
+import { recordStaffTaskCompletion } from "@/lib/staff-task-completions";
 
 type SubmissionCounts = { total: number; pending: number; approved: number; rejected: number };
 type WebsiteAccountRow = {
@@ -199,6 +200,7 @@ export async function DELETE(request: Request) {
     if (certificateError) throw certificateError;
     const { error } = await admin.from("website_accounts").delete().eq("id", id);
     if (error) throw error;
+    await recordStaffTaskCompletion(admin, staff, "website_account", id, "delete_account");
     if (imagePaths.length) await admin.storage.from("produce-images").remove(imagePaths);
     const certificatePaths = (certificateRows ?? []).map((row) => row.file_path);
     if (certificatePaths.length) await admin.storage.from("account-certificates").remove(certificatePaths);

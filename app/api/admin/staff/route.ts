@@ -55,15 +55,83 @@ export async function GET(request: Request) {
     return NextResponse.json({ roles: roles ?? [] }, { headers: { "Cache-Control": "no-store" } });
   }
 
+  const searchParams = new URL(request.url).searchParams;
+  if (searchParams.has("completionHistoryStaffId")) {
+    const staffId = Number(searchParams.get("completionHistoryStaffId"));
+    const period = searchParams.get("completionHistoryPeriod");
+    const beforeIdValue = searchParams.get("completionHistoryBeforeId");
+    const beforeId = beforeIdValue === null ? null : Number(beforeIdValue);
+    if (!Number.isSafeInteger(staffId) || staffId < 1) {
+      return NextResponse.json({ error: "Choose a valid staff member." }, { status: 400 });
+    }
+    if (period !== "today" && period !== "month" && period !== "year") {
+      return NextResponse.json({ error: "Choose a valid completion history period." }, { status: 400 });
+    }
+    if (beforeIdValue !== null &&
+      (!/^\d+$/.test(beforeIdValue) || beforeId === null || !Number.isSafeInteger(beforeId) || beforeId < 1)) {
+      return NextResponse.json({ error: "Choose a valid completion history cursor." }, { status: 400 });
+    }
+
+    const completionHistoryResult = await owner.admin.rpc("admin_staff_completion_history", {
+      p_staff_member_id: staffId,
+      p_period: period,
+      p_before_id: beforeId,
+    });
+    if (completionHistoryResult.error) {
+      console.error("Could not load staff task completion history.", completionHistoryResult.error);
+      return NextResponse.json({ error: "Could not load task completion history. Run supabase/staff-task-completion-reports.sql." }, { status: 503 });
+    }
+
+    const resultRows = (completionHistoryResult.data ?? []) as {
+      id: number;
+      task_type: string;
+      task_id: string;
+      action: string;
+      completed_at: string;
+    }[];
+    const pageRows = resultRows.slice(0, 50);
+    const websiteAccountIds = [...new Set(pageRows
+      .filter((row) => row.task_type === "website_account" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(row.task_id))
+      .map((row) => row.task_id))];
+    const { data: websiteAccounts, error: websiteAccountsError } = websiteAccountIds.length
+      ? await owner.admin.from("website_accounts").select("id, username").in("id", websiteAccountIds)
+      : { data: [], error: null };
+    if (websiteAccountsError) {
+      console.error("Could not resolve staff completion account references.", websiteAccountsError);
+      return NextResponse.json({ error: "Could not load task completion details." }, { status: 503 });
+    }
+    const usernameByAccountId = new Map((websiteAccounts ?? []).map((account) => [account.id, account.username]));
+    const hasMore = resultRows.length > 50;
+    const lastRow = pageRows[pageRows.length - 1];
+    return NextResponse.json({
+      events: pageRows.map((row) => ({
+        id: row.id,
+        taskType: row.task_type,
+        taskId: row.task_id,
+        action: row.action,
+        completedAt: row.completed_at,
+        targetLabel: usernameByAccountId.get(row.task_id) ? `@${usernameByAccountId.get(row.task_id)}` : null,
+      })),
+      hasMore,
+      nextCursor: hasMore && lastRow ? Number(lastRow.id) : null,
+    }, { headers: { "Cache-Control": "no-store" } });
+  }
+
   const [
     { data: staff, error: staffError },
     { data: roles, error: rolesError },
     { data: assignments, error: assignmentsError },
+    completionResult,
   ] = await Promise.all([
     owner.admin.from("staff_members").select("id, employee_code, user_id, full_name, sex, residence, job_role, status, created_at, updated_at").order("id"),
     owner.admin.from("staff_roles").select("id, name, permissions, created_at").order("name"),
     owner.admin.from("staff_member_roles").select("staff_member_id, role_id"),
+    owner.admin.rpc("admin_staff_completion_counts"),
   ]);
+  if (completionResult.error) {
+    console.error("Could not load staff task completion totals.", completionResult.error);
+    return NextResponse.json({ error: "Could not load task completion totals. Run supabase/staff-task-completion-reports.sql." }, { status: 503 });
+  }
   if (staffError || rolesError || assignmentsError) {
     console.error("Could not load staff management data.", staffError ?? rolesError ?? assignmentsError);
     return NextResponse.json({ error: "Could not load staff management data. Apply the staff management migration." }, { status: 503 });
@@ -91,13 +159,33 @@ export async function GET(request: Request) {
   const completedSetupIds = new Set((acceptedInvitations ?? []).map((entry) => entry.staff_member_id));
   const profileById = new Map((profiles ?? []).map((profile) => [profile.id, profile]));
   const roleAssignmentCounts = new Map<number, number>();
+  const completionCounts = new Map<number, {
+    today: number;
+    month: number;
+    year: number;
+    byTaskType: Record<string, { today: number; month: number; year: number }>;
+  }>();
   for (const assignment of assignments ?? []) {
     roleAssignmentCounts.set(assignment.role_id, (roleAssignmentCounts.get(assignment.role_id) ?? 0) + 1);
+  }
+  for (const row of completionResult.data ?? []) {
+    const counts = completionCounts.get(row.staff_member_id) ?? { today: 0, month: 0, year: 0, byTaskType: {} };
+    const taskCounts = {
+      today: Number(row.today_count),
+      month: Number(row.month_count),
+      year: Number(row.year_count),
+    };
+    counts.today += taskCounts.today;
+    counts.month += taskCounts.month;
+    counts.year += taskCounts.year;
+    counts.byTaskType[row.task_type] = taskCounts;
+    completionCounts.set(row.staff_member_id, counts);
   }
   return NextResponse.json({
     staff: (staff ?? []).map((member) => ({
       ...member,
       setupComplete: completedSetupIds.has(member.id) || member.status === "active",
+      taskCompletionCounts: completionCounts.get(member.id) ?? { today: 0, month: 0, year: 0, byTaskType: {} },
       email: profileById.get(member.user_id)?.email ?? "",
       username: profileById.get(member.user_id)?.username ?? "",
       roles: (assignments ?? [])

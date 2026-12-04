@@ -4,6 +4,7 @@ import { getAdminClient } from "@/lib/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase-admin";
 import { getStaffAccess } from "@/lib/staff-auth";
 import { ownsStaffTaskClaim } from "@/lib/staff-task-claims";
+import { recordStaffTaskCompletion } from "@/lib/staff-task-completions";
 import { parseMarketplaceCardAppearanceSettings } from "@/lib/marketplace-card-settings";
 import { addWelcomeHeroImageUrls, parseWelcomeHeroSettings, WELCOME_HERO_BUCKET } from "@/lib/welcome-hero";
 
@@ -36,13 +37,60 @@ function parseId(value: unknown) {
 
 export async function GET(request: Request) {
   try {
-    const authorized = await getAdminClient(request, "homepage_headlines");
+    const scope = new URL(request.url).searchParams.get("scope");
+    const authorized = scope === "homepage"
+      ? await getAdminClient(request, "homepage_headlines")
+      : await getAdminClient(request);
     if (!authorized) return NextResponse.json({ error: "Admin access required." }, { status: 403 });
 
     const admin = createSupabaseAdminClient();
+    if (scope === "accounts") {
+      const { data: settings, error } = await admin.from("marketplace_settings")
+        .select("account_creation_disabled, non_admin_sign_in_disabled").eq("id", true).single();
+      if (error) throw error;
+      return NextResponse.json({
+        accountCreationDisabled: settings.account_creation_disabled,
+        nonAdminSignInDisabled: settings.non_admin_sign_in_disabled ?? false,
+      }, { headers: { "Cache-Control": "no-store" } });
+    }
+    const headlinesQuery = admin.from("homepage_headlines")
+      .select("id, main_phrase, accent_phrase")
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true });
+    const heroStorage = admin.storage.from(WELCOME_HERO_BUCKET);
+    if (scope === "homepage") {
+      const [{ data: settings, error: settingsError }, { data: headlines, error: headlinesError }] = await Promise.all([
+        admin.from("marketplace_settings")
+          .select("homepage_headline_font_size, homepage_headline_speed_seconds, seller_cards_per_column, buyer_cards_per_column, marketplace_card_appearance, homepage_announcement, welcome_hero_hidden, welcome_hero_settings")
+          .eq("id", true)
+          .single(),
+        headlinesQuery,
+      ]);
+      if (settingsError) throw settingsError;
+      if (headlinesError) throw headlinesError;
+      const welcomeHeroSettings = parseWelcomeHeroSettings(settings.welcome_hero_settings, true);
+      if (!welcomeHeroSettings) throw new Error("Saved welcome hero settings are invalid.");
+      const marketplaceCardAppearance = parseMarketplaceCardAppearanceSettings(settings.marketplace_card_appearance);
+      if (!marketplaceCardAppearance) throw new Error("Saved marketplace card settings are invalid.");
+      return NextResponse.json({
+        headlineFontSize: settings.homepage_headline_font_size,
+        headlineSpeedSeconds: settings.homepage_headline_speed_seconds,
+        sellerCardsPerColumn: settings.seller_cards_per_column,
+        buyerCardsPerColumn: settings.buyer_cards_per_column,
+        marketplaceCardAppearance,
+        homepageAnnouncement: settings.homepage_announcement ?? "",
+        headlines: headlines ?? [],
+        welcomeHeroHidden: settings.welcome_hero_hidden,
+        welcomeHeroSettings: addWelcomeHeroImageUrls(welcomeHeroSettings, (path) => heroStorage.getPublicUrl(path).data.publicUrl),
+      }, { headers: { "Cache-Control": "no-store" } });
+    }
+
     const [{ data: settings, error: settingsError }, { data: headlines, error: headlinesError }] = await Promise.all([
-      admin.from("marketplace_settings").select("swahili_enabled, homepage_headline_font_size, homepage_headline_speed_seconds, seller_cards_per_column, buyer_cards_per_column, marketplace_card_appearance, account_creation_disabled, non_admin_sign_in_disabled, homepage_announcement, welcome_hero_hidden, welcome_hero_settings").eq("id", true).single(),
-      admin.from("homepage_headlines").select("id, main_phrase, accent_phrase").order("created_at", { ascending: true }).order("id", { ascending: true }),
+      admin.from("marketplace_settings")
+        .select("swahili_enabled, homepage_headline_font_size, homepage_headline_speed_seconds, seller_cards_per_column, buyer_cards_per_column, marketplace_card_appearance, account_creation_disabled, non_admin_sign_in_disabled, homepage_announcement, welcome_hero_hidden, welcome_hero_settings")
+        .eq("id", true)
+        .single(),
+      headlinesQuery,
     ]);
     if (settingsError) throw settingsError;
     if (headlinesError) throw headlinesError;
@@ -50,16 +98,15 @@ export async function GET(request: Request) {
     if (!welcomeHeroSettings) throw new Error("Saved welcome hero settings are invalid.");
     const marketplaceCardAppearance = parseMarketplaceCardAppearanceSettings(settings.marketplace_card_appearance);
     if (!marketplaceCardAppearance) throw new Error("Saved marketplace card settings are invalid.");
-    const heroStorage = admin.storage.from(WELCOME_HERO_BUCKET);
     return NextResponse.json({
       swahiliEnabled: settings.swahili_enabled,
+      accountCreationDisabled: settings.account_creation_disabled,
+      nonAdminSignInDisabled: settings.non_admin_sign_in_disabled ?? false,
       headlineFontSize: settings.homepage_headline_font_size,
       headlineSpeedSeconds: settings.homepage_headline_speed_seconds,
       sellerCardsPerColumn: settings.seller_cards_per_column,
       buyerCardsPerColumn: settings.buyer_cards_per_column,
       marketplaceCardAppearance,
-      accountCreationDisabled: settings.account_creation_disabled,
-      nonAdminSignInDisabled: settings.non_admin_sign_in_disabled ?? false,
       homepageAnnouncement: settings.homepage_announcement ?? "",
       headlines: headlines ?? [],
       welcomeHeroHidden: settings.welcome_hero_hidden,
@@ -73,15 +120,25 @@ export async function GET(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const values = await readBody(request);
+    const accountSettingKeys = new Set(["accountCreationDisabled", "nonAdminSignInDisabled"]);
     const staffEditableKeys = new Set(["homepageAnnouncement", "headlineFontSize", "headlineSpeedSeconds", "sellerCardsPerColumn", "buyerCardsPerColumn"]);
-    const hasOwnerOnlyChange = values !== null && Object.keys(values).some((key) => !staffEditableKeys.has(key));
-    const authorized = hasOwnerOnlyChange
+    const accountSettingsRequested = values !== null && Object.keys(values).some((key) => accountSettingKeys.has(key));
+    const marketplaceLayoutRequested = values !== null &&
+      Object.keys(values).some((key) => key === "sellerCardsPerColumn" || key === "buyerCardsPerColumn");
+    const staffPermission = accountSettingsRequested ? "accounts" : "homepage_headlines";
+    const allowedStaffKeys = new Set([...accountSettingKeys, ...staffEditableKeys]);
+    const hasOwnerOnlyChange = values !== null && Object.keys(values).some((key) => !allowedStaffKeys.has(key));
+    const authorized = hasOwnerOnlyChange || accountSettingsRequested
       ? await getAdminClient(request)
-      : await getAdminClient(request, "homepage_headlines");
+      : await getAdminClient(request, staffPermission);
     if (!authorized) return NextResponse.json({ error: "Admin access required." }, { status: 403 });
-    const staff = await getStaffAccess(request, "homepage_headlines");
-    if (staff && !await ownsStaffTaskClaim(authorized, staff.staffId, "homepage_setting", "homepage")) {
-      return NextResponse.json({ error: "Claim homepage settings before editing them." }, { status: 409 });
+    const staff = accountSettingsRequested ? null : await getStaffAccess(request, staffPermission);
+    if (staff && marketplaceLayoutRequested) {
+      return NextResponse.json({ error: "Staff cannot change the marketplace layout." }, { status: 403 });
+    }
+    const taskType = accountSettingsRequested ? "account_setting" : "homepage_setting";
+    if (staff && !await ownsStaffTaskClaim(authorized, staff.staffId, taskType, "homepage")) {
+      return NextResponse.json({ error: `Claim ${accountSettingsRequested ? "account" : "homepage"} settings before editing them.` }, { status: 409 });
     }
     if (values && "marketplaceCardAppearance" in values) {
       if (Object.keys(values).length !== 1) {
@@ -106,6 +163,7 @@ export async function PATCH(request: Request) {
         .select("account_creation_disabled")
         .single();
       if (error) throw error;
+      await recordStaffTaskCompletion(authorized, staff, taskType, "homepage", "suspend_account_creation");
       return NextResponse.json({ accountCreationDisabled: data.account_creation_disabled }, { headers: { "Cache-Control": "no-store" } });
     }
     if (typeof values?.nonAdminSignInDisabled === "boolean") {
@@ -115,6 +173,7 @@ export async function PATCH(request: Request) {
         .select("non_admin_sign_in_disabled")
         .single();
       if (error) throw error;
+      await recordStaffTaskCompletion(authorized, staff, taskType, "homepage", "suspend_user_sign_in");
       return NextResponse.json({ nonAdminSignInDisabled: data.non_admin_sign_in_disabled }, { headers: { "Cache-Control": "no-store" } });
     }
     if (typeof values?.welcomeHeroHidden === "boolean") {
@@ -124,6 +183,7 @@ export async function PATCH(request: Request) {
         .select("welcome_hero_hidden")
         .single();
       if (error) throw error;
+      await recordStaffTaskCompletion(authorized, staff, taskType, "homepage", "update_welcome_hero_visibility");
       return NextResponse.json({ welcomeHeroHidden: data.welcome_hero_hidden }, { headers: { "Cache-Control": "no-store" } });
     }
     if (values?.signOutAllUsers === true) {
@@ -152,6 +212,7 @@ export async function PATCH(request: Request) {
         .select("homepage_announcement")
         .single();
       if (error) throw error;
+      await recordStaffTaskCompletion(authorized, staff, taskType, "homepage", "update_announcement");
       return NextResponse.json({ homepageAnnouncement: data.homepage_announcement ?? "" }, { headers: { "Cache-Control": "no-store" } });
     }
     if (typeof values?.swahiliEnabled === "boolean") {
@@ -174,6 +235,7 @@ export async function PATCH(request: Request) {
         .select("homepage_headline_font_size")
         .single();
       if (error) throw error;
+      await recordStaffTaskCompletion(authorized, staff, taskType, "homepage", "update_headline_font_size");
       return NextResponse.json({ headlineFontSize: data.homepage_headline_font_size }, { headers: { "Cache-Control": "no-store" } });
     }
     if (values && "headlineFontSize" in values) {
@@ -186,6 +248,7 @@ export async function PATCH(request: Request) {
         .select("homepage_headline_speed_seconds")
         .single();
       if (error) throw error;
+      await recordStaffTaskCompletion(authorized, staff, taskType, "homepage", "update_headline_speed");
       return NextResponse.json({ headlineSpeedSeconds: data.homepage_headline_speed_seconds }, { headers: { "Cache-Control": "no-store" } });
     }
     if (values && "headlineSpeedSeconds" in values) {
@@ -198,6 +261,7 @@ export async function PATCH(request: Request) {
         .select("seller_cards_per_column")
         .single();
       if (error) throw error;
+      await recordStaffTaskCompletion(authorized, staff, taskType, "homepage", "update_seller_card_layout");
       return NextResponse.json({ sellerCardsPerColumn: data.seller_cards_per_column }, { headers: { "Cache-Control": "no-store" } });
     }
     if (values && Number.isSafeInteger(values.buyerCardsPerColumn) && typeof values.buyerCardsPerColumn === "number" && values.buyerCardsPerColumn >= 1) {
@@ -207,6 +271,7 @@ export async function PATCH(request: Request) {
         .select("buyer_cards_per_column")
         .single();
       if (error) throw error;
+      await recordStaffTaskCompletion(authorized, staff, taskType, "homepage", "update_buyer_card_layout");
       return NextResponse.json({ buyerCardsPerColumn: data.buyer_cards_per_column }, { headers: { "Cache-Control": "no-store" } });
     }
     return NextResponse.json({ error: "Choose a valid site setting." }, { status: 400 });
@@ -233,6 +298,7 @@ export async function POST(request: Request) {
     const { data, error } = await createSupabaseAdminClient().from("homepage_headlines").insert(headline)
       .select("id, main_phrase, accent_phrase").single();
     if (error) throw error;
+    await recordStaffTaskCompletion(authorized, staff, "homepage_setting", data.id, "add_headline");
     return NextResponse.json({ headline: data }, { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ error: "Could not save the homepage phrase." }, { status: 503 });
@@ -255,6 +321,7 @@ export async function DELETE(request: Request) {
       .delete().eq("id", id).select("id").maybeSingle();
     if (error) throw error;
     if (!data) return NextResponse.json({ error: "Homepage phrase not found." }, { status: 404 });
+    await recordStaffTaskCompletion(authorized, staff, "homepage_setting", id, "delete_headline");
     return NextResponse.json({ deleted: true }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ error: "Could not delete the homepage phrase." }, { status: 503 });

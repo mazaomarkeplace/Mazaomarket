@@ -7,6 +7,7 @@ import { marketplacePayoutGroupKey } from "@/lib/marketplace-payouts";
 import { createSupabaseAdminClient } from "@/lib/supabase-admin";
 import { getStaffAccess } from "@/lib/staff-auth";
 import { ownsStaffTaskClaim } from "@/lib/staff-task-claims";
+import { recordStaffTaskCompletion } from "@/lib/staff-task-completions";
 
 type Body = Record<string, unknown>;
 
@@ -42,30 +43,53 @@ export async function GET(request: Request) {
   const canRecordRefunds = !staffAccess || staffAccess.permissions.includes("buyer_refunds");
   const searchParams = new URL(request.url).searchParams;
   if (searchParams.get("summary") === "1") {
-    if (!canProcessOrders) return NextResponse.json({ error: "Marketplace order processing access is required." }, { status: 403 });
-    const { data, error } = await admin.rpc("admin_marketplace_order_queue", {
-      p_filter: "needs_action",
-      p_search: "",
-      p_search_email: !staffAccess,
-      p_offset: 0,
-      p_limit: 1,
-    });
-    if (error) {
-      console.error("Admin could not load marketplace orders needing action", error);
-      return NextResponse.json({ error: "Could not load marketplace orders needing action." }, { status: 503 });
+    if (!canProcessOrders && !canResolveDisputes && !canRecordRefunds) {
+      return NextResponse.json({ error: "Marketplace queue access is required." }, { status: 403 });
     }
-    const queueRows = data as { total_count: number | string }[] | null;
-    const marketplaceOrdersNeedingAction = Number(queueRows?.[0]?.total_count ?? 0);
-    if (!Number.isSafeInteger(marketplaceOrdersNeedingAction) || marketplaceOrdersNeedingAction < 0) {
-      console.error("Admin received invalid marketplace orders needing action count", { marketplaceOrdersNeedingAction });
-      return NextResponse.json({ error: "Could not load marketplace orders needing action." }, { status: 503 });
+    const countQueue = async (filter: string) => {
+      const { data, error } = await admin.rpc("admin_marketplace_order_queue", {
+        p_filter: filter,
+        p_search: "",
+        p_search_email: !staffAccess,
+        p_offset: 0,
+        p_limit: 1,
+      });
+      if (error) {
+        console.error(`Admin could not load ${filter} marketplace order count.`, error);
+        return null;
+      }
+      const rows = data as { total_count: number | string }[] | null;
+      const count = Number(rows?.[0]?.total_count ?? 0);
+      if (!Number.isSafeInteger(count) || count < 0) {
+        console.error(`Admin received invalid ${filter} marketplace order count.`, { count });
+        return null;
+      }
+      return count;
+    };
+    const summary: {
+      marketplaceOrdersNeedingAction?: number;
+      orderDisputeCount?: number;
+      buyerRefundCount?: number;
+    } = {};
+    if (canProcessOrders) {
+      const count = await countQueue(staffAccess ? "processing" : "needs_action");
+      if (count === null) return NextResponse.json({ error: "Could not load marketplace orders needing action." }, { status: 503 });
+      summary.marketplaceOrdersNeedingAction = count;
     }
-    return NextResponse.json(
-      { marketplaceOrdersNeedingAction },
-      { headers: { "Cache-Control": "no-store" } },
-    );
+    if (staffAccess && canResolveDisputes) {
+      const count = await countQueue("disputes");
+      if (count === null) return NextResponse.json({ error: "Could not load open marketplace disputes." }, { status: 503 });
+      summary.orderDisputeCount = count;
+    }
+    if (staffAccess && canRecordRefunds) {
+      const count = await countQueue("refund_due");
+      if (count === null) return NextResponse.json({ error: "Could not load buyer refunds due." }, { status: 503 });
+      summary.buyerRefundCount = count;
+    }
+    return NextResponse.json(summary, { headers: { "Cache-Control": "no-store" } });
   }
   const filters = new Set([
+    "processing", "processing_completed", "processing_history", "processing_all",
     "needs_action", "active", "payment_submitted", "awaiting_sellers", "awaiting_payment",
     "delivery_due", "receipt_confirmation", "disputes", "payout_due", "refund_due", "completed", "history", "all",
   ]);
@@ -73,10 +97,12 @@ export async function GET(request: Request) {
   if (!filters.has(requestedFilter)) {
     return NextResponse.json({ error: "Choose a valid marketplace order filter." }, { status: 400 });
   }
+  const processingFilters = new Set(["processing", "processing_completed", "processing_history", "processing_all"]);
   if (staffAccess && (
     (requestedFilter === "disputes" && !canResolveDisputes) ||
     (requestedFilter === "refund_due" && !canRecordRefunds) ||
-    (!["disputes", "refund_due"].includes(requestedFilter) && !canProcessOrders)
+    (!processingFilters.has(requestedFilter) && !["disputes", "refund_due"].includes(requestedFilter) && !canProcessOrders) ||
+    (processingFilters.has(requestedFilter) && !canProcessOrders)
   )) {
     return NextResponse.json({ error: "Your assigned staff role cannot access this order queue." }, { status: 403 });
   }
@@ -96,7 +122,7 @@ export async function GET(request: Request) {
   });
   if (queueError) {
     console.error("Admin could not query marketplace order queue", queueError);
-    return NextResponse.json({ error: "Could not load marketplace order queue. Run supabase/marketplace-admin-order-queue.sql in Supabase and retry." }, { status: 503 });
+    return NextResponse.json({ error: "Could not load marketplace order queue. Run supabase/marketplace-admin-order-queue.sql and supabase/marketplace-admin-order-processing-scope.sql in Supabase, then retry." }, { status: 503 });
   }
   const queueRows = queue as { order_id: string | null; total_count: number | string; action_priority: number }[] | null;
   const totalCount = Number(queueRows?.[0]?.total_count ?? 0);
@@ -336,6 +362,11 @@ export async function POST(request: Request) {
       console.error("Seller payout recorded, but the staff audit entry could not be saved.", auditError);
       return NextResponse.json({ error: "The payout was recorded, but its audit record could not be saved. Contact the owner administrator." }, { status: 503 });
     }
+    await recordStaffTaskCompletion(admin, {
+      staffId: staffAccess.staffId,
+      fullName: staffAccess.fullName,
+      employeeCode: staffAccess.employeeCode,
+    }, "marketplace_payout", itemId, "record_payout");
   }
   return NextResponse.json({ ok: true, itemCount: updated.length });
 }
@@ -400,6 +431,11 @@ export async function PATCH(request: Request) {
           console.error("Order payment verified, but the staff audit entry could not be saved.", auditError);
           return NextResponse.json({ error: "Payment was verified, but its audit record could not be saved. Contact the owner administrator." }, { status: 503 });
         }
+        await recordStaffTaskCompletion(service, {
+          staffId: staffAccess.staffId,
+          fullName: staffAccess.fullName,
+          employeeCode: staffAccess.employeeCode,
+        }, "marketplace_order", order.id, "verify_payment");
       }
       return NextResponse.json({ ok: true });
     }
@@ -419,6 +455,11 @@ export async function PATCH(request: Request) {
         throw error;
       }
       if (!data) return NextResponse.json({ error: "This shipment is no longer awaiting carrier delivery confirmation." }, { status: 409 });
+      await recordStaffTaskCompletion(service, staffAccess ? {
+        staffId: staffAccess.staffId,
+        fullName: staffAccess.fullName,
+        employeeCode: staffAccess.employeeCode,
+      } : null, "marketplace_delivery", itemId, "confirm_delivery");
       return NextResponse.json({ ok: true });
     }
 
@@ -448,6 +489,11 @@ export async function PATCH(request: Request) {
           console.error("Dispute resolved, but the staff audit entry could not be saved.", auditError);
           return NextResponse.json({ error: "The dispute was resolved, but its audit record could not be saved. Contact the owner administrator." }, { status: 503 });
         }
+        await recordStaffTaskCompletion(service, {
+          staffId: staffAccess.staffId,
+          fullName: staffAccess.fullName,
+          employeeCode: staffAccess.employeeCode,
+        }, "marketplace_dispute", itemId, `resolve_${outcome}`);
       }
       return NextResponse.json({ ok: true });
     }
@@ -476,6 +522,11 @@ export async function PATCH(request: Request) {
           console.error("Buyer refund recorded, but the staff audit entry could not be saved.", auditError);
           return NextResponse.json({ error: "The refund was recorded, but its audit record could not be saved. Contact the owner administrator." }, { status: 503 });
         }
+        await recordStaffTaskCompletion(service, {
+          staffId: staffAccess.staffId,
+          fullName: staffAccess.fullName,
+          employeeCode: staffAccess.employeeCode,
+        }, "buyer_refund", itemId, "record_refund");
       }
       return NextResponse.json({ ok: true });
     }

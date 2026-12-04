@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { getAdminClient } from "@/lib/admin-auth";
+import { parseFaqContent } from "@/lib/faq-content";
 import { createSupabaseAdminClient } from "@/lib/supabase-admin";
 
 const MAX_GUIDE_LENGTH = 30000;
@@ -65,6 +66,16 @@ export async function PATCH(request: Request) {
     return NextResponse.json({
       error: `Enter both language versions. Each version must be ${MAX_GUIDE_LENGTH.toLocaleString()} characters or fewer.`,
     }, { status: 400 });
+  }
+  if (isFaqUpdate) {
+    try {
+      parseFaqContent(englishContent);
+      parseFaqContent(swahiliContent);
+    } catch (error) {
+      return NextResponse.json({
+        error: error instanceof Error ? error.message : "Check the FAQ section and question headings.",
+      }, { status: 400 });
+    }
   }
 
   const token = request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];

@@ -56,6 +56,10 @@ type Order = {
 };
 
 type OrderFilter =
+  | "processing"
+  | "processing_completed"
+  | "processing_history"
+  | "processing_all"
   | "needs_action"
   | "active"
   | "payment_submitted"
@@ -83,7 +87,10 @@ function orderIsCompleted(order: Order) {
     order.items.every((item) => terminalItemStatuses.includes(item.status));
 }
 
-function orderQueueLabel(order: Order) {
+function orderQueueLabel(order: Order, filter: OrderFilter) {
+  if (filter === "processing_completed") return "Completed";
+  if (filter === "disputes") return "Open dispute";
+  if (filter === "refund_due") return "Buyer refund";
   if (order.payment_status === "payment_submitted") return "Payment verification";
   if (order.items.some((item) => item.status === "disputed")) return "Open dispute";
   if (order.items.some((item) => item.status === "payout_due")) return "Payout due";
@@ -120,7 +127,7 @@ export default function AdminMarketplaceOrders({ onNotice, marketplaceOrdersNeed
   const canResolveDisputes = !isStaff || (staffScope === "disputes" && Boolean(staffPermissions?.includes("order_disputes")));
   const canRecordRefunds = !isStaff || (staffScope === "refunds" && Boolean(staffPermissions?.includes("buyer_refunds")));
   const [filter, setFilter] = useState<OrderFilter>(() => initialFilter ?? (canProcessOrders
-    ? "needs_action"
+    ? isStaff ? "processing" : "needs_action"
     : canResolveDisputes ? "disputes" : "refund_due"));
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
@@ -277,19 +284,29 @@ export default function AdminMarketplaceOrders({ onNotice, marketplaceOrdersNeed
           setPage(1);
           setLoading(true);
         }}>
-          {(!isStaff || canProcessOrders) && <option value="needs_action">{isStaff ? "Needs action" : "Needs admin action"}</option>}
-          <option value="active">Active orders</option>
-          <option value="payment_submitted">Payments awaiting verification</option>
-          <option value="awaiting_sellers">Awaiting seller responses</option>
-          <option value="awaiting_payment">Awaiting buyer payment</option>
-          {!isStaff && <option value="delivery_due">Delivery confirmation</option>}
-          <option value="receipt_confirmation">Orders awaiting receipt confirmation</option>
-          {!isStaff && <option value="disputes">Open disputes</option>}
-          <option value="payout_due">Seller payouts due</option>
-          {!isStaff && <option value="refund_due">Buyer refunds due</option>}
-          {!isStaff && <option value="completed">Completed</option>}
-          {!isStaff && <option value="history">Order history</option>}
-          {!isStaff && <option value="all">All orders</option>}
+          {!isStaff && <option value="needs_action">Needs admin action</option>}
+          {canProcessOrders && <>
+            <option value="processing">Active orders</option>
+            <option value="payment_submitted">Payments awaiting verification</option>
+            <option value="awaiting_sellers">Awaiting seller responses</option>
+            <option value="awaiting_payment">Awaiting buyer payment</option>
+            <option value="receipt_confirmation">Orders awaiting receipt confirmation</option>
+            <option value="payout_due">Seller payouts due</option>
+            {!isStaff && <>
+              <option value="active">Active orders</option>
+              <option value="completed">Completed</option>
+              <option value="history">Order history</option>
+              <option value="all">All orders</option>
+            </>}
+            {isStaff && <>
+              <option value="processing_completed">Completed</option>
+              <option value="processing_history">Order history</option>
+              <option value="processing_all">All orders</option>
+            </>}
+          </>}
+          {!isStaff && canConfirmDelivery && <option value="delivery_due">Delivery confirmation</option>}
+          {!isStaff && canResolveDisputes && <option value="disputes">Open disputes</option>}
+          {!isStaff && canRecordRefunds && <option value="refund_due">Buyer refunds due</option>}
         </select>
       </label>}
     </div>
@@ -300,7 +317,7 @@ export default function AdminMarketplaceOrders({ onNotice, marketplaceOrdersNeed
           <span>{canProcessOrders ? `${order.buyer_name}${!isStaff && order.buyer_email ? ` · ${order.buyer_email}` : ""}` : `${order.items.length} task item${order.items.length === 1 ? "" : "s"}`}</span>
           {canProcessOrders && <span>{money(order.total_amount, order.currency)}</span>}
           <span>{new Date(order.created_at).toLocaleDateString()}</span>
-          <span className={`admin-order-status${orderNeedsAdminAttention(order) ? " needs-action" : orderIsCompleted(order) ? " completed" : ""}`}>{orderQueueLabel(order)}</span>
+          <span className={`admin-order-status${orderNeedsAdminAttention(order) ? " needs-action" : orderIsCompleted(order) ? " completed" : ""}`}>{orderQueueLabel(order, filter)}</span>
         </summary>
         <div className="admin-commerce-order-details">
         <p>{canProcessOrders && `${money(order.total_amount, order.currency)} · `}Created {new Date(order.created_at).toLocaleString()}</p>

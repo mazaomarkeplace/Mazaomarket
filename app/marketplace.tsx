@@ -841,8 +841,8 @@ async function loadAdminTranslations(accessToken: string): Promise<AdminTranslat
   };
 }
 
-async function loadAdminSiteContent(accessToken: string): Promise<{ swahiliEnabled: boolean; headlineFontSize: number; headlineSpeedSeconds: number; sellerCardsPerColumn: number; buyerCardsPerColumn: number; marketplaceCardAppearance: MarketplaceCardAppearanceSettings; accountCreationDisabled: boolean; nonAdminSignInDisabled: boolean; homepageAnnouncement: string; headlines: HomepageHeadline[]; welcomeHeroHidden: boolean; welcomeHeroSettings: WelcomeHeroSettings }> {
-  const response = await fetch("/api/admin/site-content", {
+async function loadAdminSiteContent(accessToken: string, scope?: "homepage"): Promise<{ swahiliEnabled?: boolean; headlineFontSize: number; headlineSpeedSeconds: number; sellerCardsPerColumn: number; buyerCardsPerColumn: number; marketplaceCardAppearance: MarketplaceCardAppearanceSettings; accountCreationDisabled?: boolean; nonAdminSignInDisabled?: boolean; homepageAnnouncement: string; headlines: HomepageHeadline[]; welcomeHeroHidden: boolean; welcomeHeroSettings: WelcomeHeroSettings }> {
+  const response = await fetch(`/api/admin/site-content${scope ? `?scope=${scope}` : ""}`, {
     headers: { Authorization: `Bearer ${accessToken}` },
     cache: "no-store",
   });
@@ -850,7 +850,7 @@ async function loadAdminSiteContent(accessToken: string): Promise<{ swahiliEnabl
   if (!response.ok) throw new Error(result.error ?? "Could not load homepage and language settings.");
   const welcomeHeroSettings = parsePublicWelcomeHeroSettings(result.welcomeHeroSettings);
   const marketplaceCardAppearance = parseMarketplaceCardAppearanceSettings(result.marketplaceCardAppearance);
-  if (typeof result.swahiliEnabled !== "boolean" || typeof result.accountCreationDisabled !== "boolean" || typeof result.nonAdminSignInDisabled !== "boolean" || typeof result.homepageAnnouncement !== "string" || typeof result.welcomeHeroHidden !== "boolean" || !welcomeHeroSettings || !Number.isInteger(result.headlineFontSize) ||
+  if ((scope !== "homepage" && (typeof result.swahiliEnabled !== "boolean" || typeof result.accountCreationDisabled !== "boolean" || typeof result.nonAdminSignInDisabled !== "boolean")) || typeof result.homepageAnnouncement !== "string" || typeof result.welcomeHeroHidden !== "boolean" || !welcomeHeroSettings || !Number.isInteger(result.headlineFontSize) ||
     result.headlineFontSize < 24 || result.headlineFontSize > 72 || !Number.isInteger(result.headlineSpeedSeconds) || result.headlineSpeedSeconds < 10 || result.headlineSpeedSeconds > 120 || !Number.isSafeInteger(result.sellerCardsPerColumn) || result.sellerCardsPerColumn < 1 ||
     !Number.isSafeInteger(result.buyerCardsPerColumn) || result.buyerCardsPerColumn < 1 || !marketplaceCardAppearance || !Array.isArray(result.headlines) ||
     !result.headlines.every((headline: unknown) =>
@@ -862,14 +862,14 @@ async function loadAdminSiteContent(accessToken: string): Promise<{ swahiliEnabl
     throw new Error("Homepage and language settings are invalid.");
   }
   return {
-    swahiliEnabled: result.swahiliEnabled,
+    ...(typeof result.swahiliEnabled === "boolean" ? { swahiliEnabled: result.swahiliEnabled } : {}),
     headlineFontSize: result.headlineFontSize,
     headlineSpeedSeconds: result.headlineSpeedSeconds,
     sellerCardsPerColumn: result.sellerCardsPerColumn,
     buyerCardsPerColumn: result.buyerCardsPerColumn,
     marketplaceCardAppearance,
-    accountCreationDisabled: result.accountCreationDisabled,
-    nonAdminSignInDisabled: result.nonAdminSignInDisabled,
+    ...(typeof result.accountCreationDisabled === "boolean" ? { accountCreationDisabled: result.accountCreationDisabled } : {}),
+    ...(typeof result.nonAdminSignInDisabled === "boolean" ? { nonAdminSignInDisabled: result.nonAdminSignInDisabled } : {}),
     homepageAnnouncement: result.homepageAnnouncement,
     headlines: result.headlines,
     welcomeHeroHidden: result.welcomeHeroHidden,
@@ -1194,6 +1194,11 @@ export default function Marketplace() {
   const [websiteNinRequired, setWebsiteNinRequired] = useState(false);
   const [accountOrderStatusChannel, setAccountOrderStatusChannel] = useState("");
   const [marketplaceOrdersNeedingAction, setMarketplaceOrdersNeedingAction] = useState(0);
+  const [staffMarketplaceQueueCounts, setStaffMarketplaceQueueCounts] = useState<{
+    userId: string;
+    disputes: number;
+    refunds: number;
+  } | null>(null);
   const [cartListingIds, setCartListingIds] = useState<Set<number>>(() => new Set());
   const [cartListingAccountId, setCartListingAccountId] = useState("");
   const [sellerOpenOrdersCount, setSellerOpenOrdersCount] = useState(0);
@@ -1555,7 +1560,11 @@ export default function Marketplace() {
     };
   }, [accountOrderStatusChannel, role, userId]);
   useEffect(() => {
-    if ((role !== "admin" && !(role === "staff" && staffPermissions.includes("marketplace_orders"))) ||
+    if ((role !== "admin" && !(role === "staff" && (
+      staffPermissions.includes("marketplace_orders") ||
+      staffPermissions.includes("order_disputes") ||
+      staffPermissions.includes("buyer_refunds")
+    ))) ||
       !userId || !isSupabaseConfigured) return;
     let active = true;
     let loading = false;
@@ -1573,10 +1582,21 @@ export default function Marketplace() {
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.error ?? "Could not load marketplace orders needing action.");
-        if (!Number.isSafeInteger(result.marketplaceOrdersNeedingAction) || result.marketplaceOrdersNeedingAction < 0) {
-          throw new Error("Marketplace orders needing action count is invalid.");
+        if (role === "admin" || staffPermissions.includes("marketplace_orders")) {
+          if (!Number.isSafeInteger(result.marketplaceOrdersNeedingAction) || result.marketplaceOrdersNeedingAction < 0) {
+            throw new Error("Marketplace orders needing action count is invalid.");
+          }
+          if (active) setMarketplaceOrdersNeedingAction(result.marketplaceOrdersNeedingAction);
         }
-        if (active) setMarketplaceOrdersNeedingAction(result.marketplaceOrdersNeedingAction);
+        if (role === "staff") {
+          const disputes = staffPermissions.includes("order_disputes") ? result.orderDisputeCount : 0;
+          const refunds = staffPermissions.includes("buyer_refunds") ? result.buyerRefundCount : 0;
+          if ((staffPermissions.includes("order_disputes") && (!Number.isSafeInteger(disputes) || disputes < 0)) ||
+            (staffPermissions.includes("buyer_refunds") && (!Number.isSafeInteger(refunds) || refunds < 0))) {
+            throw new Error("Staff marketplace queue count is invalid.");
+          }
+          if (active) setStaffMarketplaceQueueCounts({ userId, disputes, refunds });
+        }
       } catch (error) {
         if (active) console.error("Could not refresh marketplace orders needing action.", error);
       } finally {
@@ -2230,10 +2250,10 @@ export default function Marketplace() {
             if (can("homepage_headlines")) {
               adminLoads.push({
                 label: "homepage headlines",
-                load: loadAdminSiteContent(session.access_token).then((siteContent) => {
-                setSwahiliEnabled(siteContent.swahiliEnabled);
-                setAccountCreationDisabled(siteContent.accountCreationDisabled);
-                setNonAdminSignInDisabled(siteContent.nonAdminSignInDisabled);
+                load: loadAdminSiteContent(session.access_token, isAdmin ? undefined : "homepage").then((siteContent) => {
+                if (siteContent.swahiliEnabled !== undefined) setSwahiliEnabled(siteContent.swahiliEnabled);
+                if (siteContent.accountCreationDisabled !== undefined) setAccountCreationDisabled(siteContent.accountCreationDisabled);
+                if (siteContent.nonAdminSignInDisabled !== undefined) setNonAdminSignInDisabled(siteContent.nonAdminSignInDisabled);
                 setHomepageAnnouncement(siteContent.homepageAnnouncement);
                 if (!homepageAnnouncementDirty.current) setHomepageAnnouncementDraft(siteContent.homepageAnnouncement);
                 setWelcomeHeroSettings(siteContent.welcomeHeroSettings);
@@ -3156,10 +3176,10 @@ export default function Marketplace() {
     const { data: { session }, error } = await getSupabaseBrowserClient().auth.getSession();
     if (error) throw error;
     if (!session) throw new Error("Admin session expired.");
-    const content = await loadAdminSiteContent(session.access_token);
-    setSwahiliEnabled(content.swahiliEnabled);
-    setAccountCreationDisabled(content.accountCreationDisabled);
-    setNonAdminSignInDisabled(content.nonAdminSignInDisabled);
+    const content = await loadAdminSiteContent(session.access_token, role === "staff" ? "homepage" : undefined);
+    if (content.swahiliEnabled !== undefined) setSwahiliEnabled(content.swahiliEnabled);
+    if (content.accountCreationDisabled !== undefined) setAccountCreationDisabled(content.accountCreationDisabled);
+    if (content.nonAdminSignInDisabled !== undefined) setNonAdminSignInDisabled(content.nonAdminSignInDisabled);
     setHomepageAnnouncement(content.homepageAnnouncement);
     if (!homepageAnnouncementDirty.current) setHomepageAnnouncementDraft(content.homepageAnnouncement);
     setHomepageHeadlineFontSize(content.headlineFontSize);
@@ -4700,6 +4720,8 @@ export default function Marketplace() {
     const staffCanOrders = staffCan("marketplace_orders");
     const staffCanDisputes = staffCan("order_disputes");
     const staffCanRefunds = staffCan("buyer_refunds");
+    const staffOpenDisputeCount = staffMarketplaceQueueCounts?.userId === userId ? staffMarketplaceQueueCounts.disputes : 0;
+    const staffBuyerRefundCount = staffMarketplaceQueueCounts?.userId === userId ? staffMarketplaceQueueCounts.refunds : 0;
     const staffCanAccountStatus = staffCan("account_status_management");
     const staffCanAccountDeletion = staffCan("account_deletion");
     const canOpenReviewPanel = role === "admin"
@@ -4791,8 +4813,8 @@ export default function Marketplace() {
                 {staffCan("homepage_headlines") && <button className={activeAdminPanel === "homepage" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("homepage"); setAdminMenuOpen(false); }}>Homepage display</button>}
                 {staffCan("subscription_payment_confirmations") && <button className={activeAdminPanel === "subscriptions" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("subscriptions"); setAdminMenuOpen(false); void withProgress("subscription-refresh", async () => { try { await refreshAdminSubscriptions(); } catch (error) { setNotice(error instanceof Error ? error.message : "Could not load subscription payments."); } }); }}>Subscription Payment Confirmations<span>{pendingSubscriptions.length}</span></button>}
                 {staffCanOrders && <button className={activeAdminPanel === "orders" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("orders"); setAdminMenuOpen(false); }}>Marketplace orders<span aria-label={`${marketplaceOrdersNeedingAction} orders needing admin action`}>{marketplaceOrdersNeedingAction}</span></button>}
-                {staffCanDisputes && <button className={activeAdminPanel === "order-disputes" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("order-disputes"); setAdminMenuOpen(false); }}>Order Disputes</button>}
-                {staffCanRefunds && <button className={activeAdminPanel === "buyer-refunds" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("buyer-refunds"); setAdminMenuOpen(false); }}>Buyer Refunds</button>}
+                {staffCanDisputes && <button className={activeAdminPanel === "order-disputes" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("order-disputes"); setAdminMenuOpen(false); }}>Order Disputes<span aria-label={`${staffOpenDisputeCount} open disputes`}>{staffOpenDisputeCount}</span></button>}
+                {staffCanRefunds && <button className={activeAdminPanel === "buyer-refunds" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("buyer-refunds"); setAdminMenuOpen(false); }}>Buyer Refunds<span aria-label={`${staffBuyerRefundCount} buyer refunds due`}>{staffBuyerRefundCount}</span></button>}
                 {staffCan("delivery_confirmation") && <button className={activeAdminPanel === "delivery" ? "is-active" : ""} type="button" onClick={() => { setActiveAdminPanel("delivery"); setAdminMenuOpen(false); }}>Delivery confirmation</button>}
               </>}
             </nav>
@@ -5487,9 +5509,9 @@ export default function Marketplace() {
             </div>
           </> : <p className="admin-empty">No accounts match the selected filters{accountSearch.trim() ? ` and “${accountSearch.trim()}”` : ""}.</p> : <p className="admin-empty">No website accounts have been created.</p>}
         </section>}
-        {activeAdminPanel === "orders" && staffCanOrders && <AdminMarketplaceOrders onNotice={setNotice} marketplaceOrdersNeedingAction={marketplaceOrdersNeedingAction} staffPermissions={role === "staff" ? staffPermissions : undefined} staffScope={role === "staff" ? "processing" : undefined} />}
-        {activeAdminPanel === "order-disputes" && role === "staff" && staffCanDisputes && <AdminMarketplaceOrders onNotice={setNotice} marketplaceOrdersNeedingAction={marketplaceOrdersNeedingAction} staffPermissions={staffPermissions} staffScope="disputes" initialFilter="disputes" />}
-        {activeAdminPanel === "buyer-refunds" && role === "staff" && staffCanRefunds && <AdminMarketplaceOrders onNotice={setNotice} marketplaceOrdersNeedingAction={marketplaceOrdersNeedingAction} staffPermissions={staffPermissions} staffScope="refunds" initialFilter="refund_due" />}
+        {activeAdminPanel === "orders" && staffCanOrders && <AdminMarketplaceOrders key="orders" initialFilter={role === "staff" ? "processing" : "needs_action"} onNotice={setNotice} marketplaceOrdersNeedingAction={marketplaceOrdersNeedingAction} staffPermissions={role === "staff" ? staffPermissions : undefined} staffScope={role === "staff" ? "processing" : undefined} />}
+        {activeAdminPanel === "order-disputes" && role === "staff" && staffCanDisputes && <AdminMarketplaceOrders key="order-disputes" onNotice={setNotice} marketplaceOrdersNeedingAction={marketplaceOrdersNeedingAction} staffPermissions={staffPermissions} staffScope="disputes" initialFilter="disputes" />}
+        {activeAdminPanel === "buyer-refunds" && role === "staff" && staffCanRefunds && <AdminMarketplaceOrders key="buyer-refunds" onNotice={setNotice} marketplaceOrdersNeedingAction={marketplaceOrdersNeedingAction} staffPermissions={staffPermissions} staffScope="refunds" initialFilter="refund_due" />}
         {activeAdminPanel === "delivery" && role === "staff" && staffCan("delivery_confirmation") && <StaffOrderQueue onNotice={setNotice} />}
         {activeAdminPanel === "staff" && role === "admin" && <AdminStaffManagement onNotice={setNotice} />}
         {activeAdminPanel === "order-time-limits" && role === "admin" && <AdminOrderTimeLimits onNotice={setNotice} />}
