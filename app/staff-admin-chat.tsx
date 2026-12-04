@@ -391,9 +391,15 @@ export default function StaffAdminChat({ admin, onNotice, onUnreadCount }: { adm
               setFiles([]);
               return;
             }
+            if (selectedFiles.reduce((total, file) => total + file.size, 0) > 4 * 1024 * 1024) {
+              onNotice("Attachments must total 4 MB or less per message. Choose fewer or smaller files.");
+              event.target.value = "";
+              setFiles([]);
+              return;
+            }
             setFiles(selectedFiles);
           }} /></label>
-          <small>Up to 5 files per message; images, PDF, TXT, DOCX, or XLSX, 10 MB per file.</small>
+          <small>Up to 5 files per message; 4 MB total (10 MB maximum per file).</small>
           <button className="button button-dark" type="submit" disabled={sending || (!reply.trim() && !files.length) || (admin && !selectedStaffMemberId)}>{sending ? "Sending…" : "Send message"}</button>
         </form>
       </> : <p className="support-empty">{loading ? "Loading staff conversations…" : "Select a staff conversation."}</p>}
