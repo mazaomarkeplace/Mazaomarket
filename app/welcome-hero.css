@@ -196,15 +196,13 @@
 
 .admin-welcome-hero-preview { width: 100%; }
 
-.admin-welcome-hero-preview:not(.is-mobile) { --welcome-stable-viewport-height: 100vh; position: relative; min-height: clamp(360px, 39vw, 470px); overflow: hidden; border: 1px solid #264a3b; border-radius: 4px; background: #112e26; }
+.admin-welcome-hero-preview:not(.is-mobile) { --welcome-stable-viewport-height: 100vh; position: relative; min-height: 0; overflow: hidden; border: 1px solid #264a3b; border-radius: 4px; background: #112e26; }
 
 @supports (height: 100svh) {
 .admin-welcome-hero-preview:not(.is-mobile) { --welcome-stable-viewport-height: 100svh; }
 }
 
-.admin-welcome-hero-preview:not(.is-mobile)[data-height-mode="fit-screen"] { min-height: max(360px, calc(var(--welcome-stable-viewport-height) - 118px)); }
-
-.admin-welcome-hero-preview:not(.is-mobile)[data-height-mode="full-screen"] { min-height: var(--welcome-stable-viewport-height); }
+.market-welcome-preview-canvas { position: relative; }
 
 .admin-welcome-hero-preview.is-mobile { width: min(100%, 390px); justify-self: center; }
 

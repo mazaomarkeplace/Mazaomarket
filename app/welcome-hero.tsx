@@ -45,6 +45,7 @@ export default function WelcomeHero({
     height: number;
     viewportWidth: number;
     heroHeight: number;
+    scale: number;
   } | null>(null);
   const heroRef = useRef<HTMLElement>(null);
   const slides = settings.slides;
@@ -155,11 +156,13 @@ export default function WelcomeHero({
 
     const hero = heroRef.current;
     const copy = hero?.querySelector<HTMLElement>(".market-welcome-copy");
-    if (!hero || !copy) return;
+    const previewContainer = hero?.closest<HTMLElement>(".admin-welcome-hero-preview");
+    if (!hero || !copy || !previewContainer) return;
 
     const updateActionTrackSize = () => {
       const viewportWidth = document.documentElement.clientWidth;
       const viewportHeight = document.documentElement.clientHeight;
+      const scale = Math.min(1, previewContainer.clientWidth / viewportWidth);
       const mobileViewport = window.matchMedia("(max-width: 650px)").matches;
       const horizontalInset = mobileViewport ? 20 : Math.max(32, Math.min(68, window.innerWidth * 0.05));
       const liveCopyWidth = viewportWidth - horizontalInset * 2;
@@ -184,18 +187,21 @@ export default function WelcomeHero({
           && current.height === liveCopyHeight
           && current.viewportWidth === viewportWidth
           && current.heroHeight === liveHeroHeight
+          && current.scale === scale
           ? current
           : {
               width: liveCopyWidth,
               height: liveCopyHeight,
               viewportWidth,
               heroHeight: liveHeroHeight,
+              scale,
             },
       );
     };
 
     updateActionTrackSize();
     const observer = new ResizeObserver(updateActionTrackSize);
+    observer.observe(previewContainer);
     observer.observe(hero);
     observer.observe(copy);
     window.addEventListener("resize", updateActionTrackSize);
@@ -221,10 +227,12 @@ export default function WelcomeHero({
         margin: 0,
         border: 0,
         borderRadius: 0,
+        transform: `scale(${previewActionTrackSize.scale})`,
+        transformOrigin: "top left",
       }
     : style;
 
-  return <section
+  const hero = <section
     ref={heroRef}
     className={`market-welcome-hero${slides.length > 0 ? " has-slides" : ""}${preview ? " is-preview" : ""}${previewMobile ? " is-preview-mobile" : ""}`}
     data-height-mode={settings.heightMode}
@@ -314,4 +322,18 @@ export default function WelcomeHero({
       />)}
     </div>}
   </section>;
+
+  if (preview && !previewMobile && previewActionTrackSize && previewActionTrackSize.viewportWidth > 650) {
+    return <div
+      className="market-welcome-preview-canvas"
+      style={{
+        width: `${previewActionTrackSize.viewportWidth * previewActionTrackSize.scale}px`,
+        height: `${previewActionTrackSize.heroHeight * previewActionTrackSize.scale}px`,
+      }}
+    >
+      {hero}
+    </div>;
+  }
+
+  return hero;
 }
