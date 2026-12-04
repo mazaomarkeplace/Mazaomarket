@@ -5201,6 +5201,7 @@ export default function Marketplace() {
           {role === "admin" && (siteContentLoaded && welcomeHeroSettings
             ? <AdminWelcomeHeroEditor
                 savedSettings={welcomeHeroSettings}
+                homepageAnnouncement={homepageAnnouncement}
                 hidden={welcomeHeroHidden}
                 visibilityDisabled={!siteContentLoaded || busyActions.has("welcome-hero-visibility")}
                 onToggleVisibility={(hidden) => void updateWelcomeHeroVisibility(hidden)}

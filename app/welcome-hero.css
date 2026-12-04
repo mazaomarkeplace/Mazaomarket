@@ -144,6 +144,16 @@
 
 .market-welcome-hero.is-preview[data-height-mode="full-screen"] { min-height: var(--welcome-stable-viewport-height); }
 
+.market-welcome-stage { position: absolute; top: 0; left: 50%; overflow: visible; transform-origin: top center; }
+
+.market-welcome-stage > .market-welcome-copy { inset: 68px; }
+
+.market-welcome-stage .market-welcome-copy h1 { font-size: var(--welcome-desktop-font-size, 72px); }
+
+.market-welcome-stage .market-welcome-copy .market-welcome-phrase > p { font-size: 15px; }
+
+.market-welcome-hero.is-preview .market-welcome-stage > .market-welcome-copy { inset: 68px; }
+
 .market-welcome-hero.is-preview-mobile[data-height-mode="fit-screen"] { min-height: max(464px, calc(var(--welcome-stable-viewport-height) - 135px)); }
 
 .market-welcome-hero.is-preview-mobile[data-height-mode="full-screen"] { min-height: var(--welcome-stable-viewport-height); }
@@ -205,6 +215,8 @@
 .market-welcome-preview-canvas { position: relative; }
 
 .admin-welcome-hero-preview.is-mobile { width: min(100%, 390px); justify-self: center; }
+
+.admin-welcome-hero-fit-context { position: fixed; top: 0; left: -10000px; z-index: -1; display: flex; width: 100vw; height: 100vh; min-height: 100vh; flex-direction: column; overflow: hidden; visibility: hidden; pointer-events: none; }
 
 .admin-public-header-preview { width: 100%; height: 76px; display: flex; align-items: center; gap: 20px; padding: 0 24px; overflow: hidden; border: 1px solid var(--line); background: #fcfcf9; }
 

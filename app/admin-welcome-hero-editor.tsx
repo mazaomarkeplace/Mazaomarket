@@ -137,12 +137,14 @@ function copySettings(settings: WelcomeHeroSettings): WelcomeHeroSettings {
 
 export default function AdminWelcomeHeroEditor({
   savedSettings,
+  homepageAnnouncement,
   hidden,
   visibilityDisabled,
   onToggleVisibility,
   onSaved,
 }: {
   savedSettings: WelcomeHeroSettings;
+  homepageAnnouncement: string;
   hidden: boolean;
   visibilityDisabled: boolean;
   onToggleVisibility: (hidden: boolean) => void;
@@ -156,7 +158,9 @@ export default function AdminWelcomeHeroEditor({
   const [hasDraftChanges, setHasDraftChanges] = useState(false);
   const [message, setMessage] = useState("");
   const [imageDimensions, setImageDimensions] = useState<Record<string, ImageDimensions>>({});
+  const [previewFitScreenOffset, setPreviewFitScreenOffset] = useState(0);
   const fileInput = useRef<HTMLInputElement>(null);
+  const fitScreenMeasureRef = useRef<HTMLDivElement>(null);
   const objectUrls = useRef(new Set<string>());
   const dirty = useRef(false);
 
@@ -168,6 +172,31 @@ export default function AdminWelcomeHeroEditor({
     for (const url of objectUrls.current) URL.revokeObjectURL(url);
     objectUrls.current.clear();
   }, []);
+
+  useEffect(() => {
+    const measure = fitScreenMeasureRef.current;
+    if (!measure) return;
+
+    const updateFitScreenOffset = () => {
+      const offset = measure.getBoundingClientRect().top;
+      setPreviewFitScreenOffset((current) => current === offset ? current : offset);
+    };
+
+    updateFitScreenOffset();
+    const observer = new ResizeObserver(updateFitScreenOffset);
+    const context = measure.closest(".admin-welcome-hero-fit-context");
+    if (context) observer.observe(context);
+    const header = context?.querySelector(".site-header");
+    const announcement = context?.querySelector(".market-announcement");
+    if (header) observer.observe(header);
+    if (announcement) observer.observe(announcement);
+    observer.observe(measure);
+    window.addEventListener("resize", updateFitScreenOffset);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", updateFitScreenOffset);
+    };
+  }, [homepageAnnouncement]);
 
   const update = <Key extends keyof WelcomeHeroSettings>(key: Key, value: WelcomeHeroSettings[Key]) => {
     dirty.current = true;
@@ -465,6 +494,13 @@ export default function AdminWelcomeHeroEditor({
   const statusText = message || (hasDraftChanges ? "Unsaved changes" : "Changes are saved");
 
   return <section className="admin-welcome-hero-editor" aria-labelledby="admin-welcome-hero-heading">
+    <div className="admin-welcome-hero-fit-context" aria-hidden="true">
+      <div className="site-header" />
+      <div className="market-content">
+        {homepageAnnouncement && <div className="market-announcement"><span>{homepageAnnouncement}</span></div>}
+        <div ref={fitScreenMeasureRef} className="market-welcome-hero" data-height-mode={previewSettings.heightMode} />
+      </div>
+    </div>
     <div className="admin-welcome-hero-header">
       <div className="admin-queue-heading">
         <div><span>WELCOME HERO</span><h3 id="admin-welcome-hero-heading">Hero content and design</h3></div>
@@ -493,7 +529,15 @@ export default function AdminWelcomeHeroEditor({
       className={`admin-welcome-hero-preview${previewMobile ? " is-mobile" : ""}`}
       data-height-mode={previewSettings.heightMode}
     >
-      <WelcomeHero settings={previewSettings} marketHoursLoaded marketHoursError="" marketIsOpen preview previewMobile={previewMobile} />
+      <WelcomeHero
+        settings={previewSettings}
+        marketHoursLoaded
+        marketHoursError=""
+        marketIsOpen
+        preview
+        previewMobile={previewMobile}
+        previewFitScreenOffset={previewFitScreenOffset}
+      />
     </div>
     <div className="admin-welcome-hero-fields">
       <label className="field-label">Eyebrow<input className="text-input" maxLength={36} value={draft.eyebrow} onChange={(event) => update("eyebrow", event.target.value)} /></label>

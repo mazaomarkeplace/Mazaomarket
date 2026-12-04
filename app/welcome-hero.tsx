@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { WelcomeHeroSettings } from "@/lib/welcome-hero";
 
 const barStaggerOrder = [3, 0, 6, 2, 7, 1, 5, 4];
+const desktopReferenceWidth = 1440;
 
 function getColorWithOpacity(color: string, opacity: number) {
   if (!/^#[\da-f]{6}$/i.test(color)) {
@@ -26,6 +27,7 @@ export default function WelcomeHero({
   postRequestBusy = false,
   preview = false,
   previewMobile = false,
+  previewFitScreenOffset = 0,
 }: {
   settings: WelcomeHeroSettings;
   marketHoursLoaded: boolean;
@@ -37,15 +39,15 @@ export default function WelcomeHero({
   postRequestBusy?: boolean;
   preview?: boolean;
   previewMobile?: boolean;
+  previewFitScreenOffset?: number;
 }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [rotationPaused, setRotationPaused] = useState(false);
-  const [previewActionTrackSize, setPreviewActionTrackSize] = useState<{
-    width: number;
-    height: number;
+  const [desktopLayoutSize, setDesktopLayoutSize] = useState<{
     viewportWidth: number;
     heroHeight: number;
-    scale: number;
+    previewScale: number;
+    layoutScale: number;
   } | null>(null);
   const heroRef = useRef<HTMLElement>(null);
   const slides = settings.slides;
@@ -152,120 +154,108 @@ export default function WelcomeHero({
   }, [preview, settings.heightMode]);
 
   useEffect(() => {
-    if (!preview || previewMobile) return;
+    if (previewMobile) return;
 
     const hero = heroRef.current;
-    const copy = hero?.querySelector<HTMLElement>(".market-welcome-copy");
     const previewContainer = hero?.closest<HTMLElement>(".admin-welcome-hero-preview");
-    if (!hero || !copy || !previewContainer) return;
+    if (!hero || (preview && !previewContainer)) return;
 
-    const updateActionTrackSize = () => {
+    const updateDesktopLayoutSize = () => {
       const viewportWidth = document.documentElement.clientWidth;
+      if (viewportWidth <= 650) {
+        setDesktopLayoutSize(null);
+        return;
+      }
+
       const viewportHeight = document.documentElement.clientHeight;
-      const scale = Math.min(1, previewContainer.clientWidth / viewportWidth);
-      const mobileViewport = window.matchMedia("(max-width: 650px)").matches;
-      const horizontalInset = mobileViewport ? 20 : Math.max(32, Math.min(68, window.innerWidth * 0.05));
-      const liveCopyWidth = viewportWidth - horizontalInset * 2;
       const compactDesktopHeader = window.matchMedia(
         "(min-width: 651px) and (max-height: 1000px)",
       ).matches;
-      const headerHeight = window.matchMedia("(min-width: 651px)").matches
-        ? compactDesktopHeader
-          ? Math.max(52, Math.min(64, window.innerHeight * 0.075))
-          : 76
-        : 64;
-      const liveHeroHeight = settings.heightMode === "full-screen"
-        ? viewportHeight
-        : settings.heightMode === "fit-screen"
-          ? Math.max(mobileViewport ? 464 : 360, viewportHeight - (mobileViewport ? 135 : headerHeight))
-          : mobileViewport
-            ? 464
-            : Math.max(360, Math.min(470, window.innerWidth * 0.39));
-      const liveCopyHeight = liveHeroHeight - (mobileViewport ? 110 : horizontalInset * 2);
-      setPreviewActionTrackSize((current) =>
-        current?.width === liveCopyWidth
-          && current.height === liveCopyHeight
-          && current.viewportWidth === viewportWidth
-          && current.heroHeight === liveHeroHeight
-          && current.scale === scale
+      const headerHeight = compactDesktopHeader
+        ? Math.max(52, Math.min(64, window.innerHeight * 0.075))
+        : 76;
+      const heroHeight = preview
+        ? settings.heightMode === "full-screen"
+          ? viewportHeight
+          : settings.heightMode === "fit-screen"
+            ? Math.max(360, viewportHeight - (previewFitScreenOffset || headerHeight))
+            : Math.max(360, Math.min(470, window.innerWidth * 0.39))
+        : hero.getBoundingClientRect().height;
+      const previewScale = previewContainer
+        ? Math.min(1, previewContainer.clientWidth / viewportWidth)
+        : 1;
+      const layoutScale = Math.min(1, viewportWidth / desktopReferenceWidth);
+
+      setDesktopLayoutSize((current) =>
+        current?.viewportWidth === viewportWidth
+          && current.heroHeight === heroHeight
+          && current.previewScale === previewScale
+          && current.layoutScale === layoutScale
           ? current
-          : {
-              width: liveCopyWidth,
-              height: liveCopyHeight,
-              viewportWidth,
-              heroHeight: liveHeroHeight,
-              scale,
-            },
+          : { viewportWidth, heroHeight, previewScale, layoutScale },
       );
     };
 
-    updateActionTrackSize();
-    const observer = new ResizeObserver(updateActionTrackSize);
-    observer.observe(previewContainer);
+    updateDesktopLayoutSize();
+    const observer = new ResizeObserver(updateDesktopLayoutSize);
+    if (previewContainer) observer.observe(previewContainer);
     observer.observe(hero);
-    observer.observe(copy);
-    window.addEventListener("resize", updateActionTrackSize);
+    window.addEventListener("resize", updateDesktopLayoutSize);
     return () => {
       observer.disconnect();
-      window.removeEventListener("resize", updateActionTrackSize);
+      window.removeEventListener("resize", updateDesktopLayoutSize);
     };
-  }, [preview, previewMobile, settings.heightMode]);
+  }, [preview, previewFitScreenOffset, previewMobile, settings.heightMode]);
 
-  const previewHeroStyle: CSSProperties & Record<`--welcome-${string}`, string | number> = preview
+  const previewHeroStyle: CSSProperties = preview
     && !previewMobile
-    && previewActionTrackSize
-    && previewActionTrackSize.viewportWidth > 650
+    && desktopLayoutSize
+    && desktopLayoutSize.viewportWidth > 650
     ? {
         ...style,
         position: "absolute",
         top: 0,
         left: 0,
-        width: `${previewActionTrackSize.viewportWidth}px`,
-        height: `${previewActionTrackSize.heroHeight}px`,
-        minHeight: `${previewActionTrackSize.heroHeight}px`,
+        width: `${desktopLayoutSize.viewportWidth}px`,
+        height: `${desktopLayoutSize.heroHeight}px`,
+        minHeight: `${desktopLayoutSize.heroHeight}px`,
         maxWidth: "none",
         margin: 0,
         border: 0,
         borderRadius: 0,
-        transform: `scale(${previewActionTrackSize.scale})`,
+        transform: `scale(${desktopLayoutSize.previewScale})`,
         transformOrigin: "top left",
       }
     : style;
 
-  const hero = <section
-    ref={heroRef}
-    className={`market-welcome-hero${slides.length > 0 ? " has-slides" : ""}${preview ? " is-preview" : ""}${previewMobile ? " is-preview-mobile" : ""}`}
-    data-height-mode={settings.heightMode}
-    data-transition={settings.transition}
-    aria-labelledby={preview ? undefined : "market-welcome-heading"}
-    style={previewHeroStyle}
-  >
-    {slides.length > 0 && <div className="market-welcome-slides" aria-hidden="true">
-      {slides.map((slide, index) => slide.url && <div
-        className={`market-welcome-slide${index === activeIndex % slides.length ? " is-active" : ""}`}
-        key={slide.path}
+  const heroSlides = slides.length > 0 && <div className="market-welcome-slides" aria-hidden="true">
+    {slides.map((slide, index) => slide.url && <div
+      className={`market-welcome-slide${index === activeIndex % slides.length ? " is-active" : ""}`}
+      key={slide.path}
+      style={{
+        "--welcome-slide-image": `url("${slide.url}")`,
+        "--welcome-slide-position": `${slide.focusX}% ${slide.focusY}%`,
+        "--welcome-slide-scale": slide.scale / 100,
+        "--welcome-slide-origin": `${slide.focusX}% ${slide.focusY}%`,
+        "--welcome-mobile-slide-image": `url("${slide.mobileUrl ?? slide.url}")`,
+        "--welcome-mobile-slide-position": `${slide.mobileFocusX}% ${slide.mobileFocusY}%`,
+        "--welcome-mobile-slide-scale": slide.mobileScale / 100,
+        "--welcome-mobile-slide-origin": `${slide.mobileFocusX}% ${slide.mobileFocusY}%`,
+      } as CSSProperties & Record<`--welcome-${string}`, string | number>}
+    >
+      {settings.transition === "random-bars" && barStaggerOrder.map((order, barIndex) => <span
+        className="market-welcome-bar"
+        key={barIndex}
         style={{
-          "--welcome-slide-image": `url("${slide.url}")`,
-          "--welcome-slide-position": `${slide.focusX}% ${slide.focusY}%`,
-          "--welcome-slide-scale": slide.scale / 100,
-          "--welcome-slide-origin": `${slide.focusX}% ${slide.focusY}%`,
-          "--welcome-mobile-slide-image": `url("${slide.mobileUrl ?? slide.url}")`,
-          "--welcome-mobile-slide-position": `${slide.mobileFocusX}% ${slide.mobileFocusY}%`,
-          "--welcome-mobile-slide-scale": slide.mobileScale / 100,
-          "--welcome-mobile-slide-origin": `${slide.mobileFocusX}% ${slide.mobileFocusY}%`,
+          "--welcome-bar-left": `${barIndex * 12.5}%`,
+          "--welcome-bar-right": `${100 - (barIndex + 1) * 12.5}%`,
+          "--welcome-bar-delay": `${order * settings.transitionDurationMs / 12}ms`,
         } as CSSProperties & Record<`--welcome-${string}`, string | number>}
-      >
-        {settings.transition === "random-bars" && barStaggerOrder.map((order, barIndex) => <span
-          className="market-welcome-bar"
-          key={barIndex}
-          style={{
-            "--welcome-bar-left": `${barIndex * 12.5}%`,
-            "--welcome-bar-right": `${100 - (barIndex + 1) * 12.5}%`,
-            "--welcome-bar-delay": `${order * settings.transitionDurationMs / 12}ms`,
-          } as CSSProperties & Record<`--welcome-${string}`, string | number>}
-        />)}
-      </div>)}
-    </div>}
+      />)}
+    </div>)}
+  </div>;
+
+  const heroContent = <>
     <div className="market-welcome-copy">
       <div className="market-welcome-main-copy">
         <span className="market-welcome-eyebrow"><span /> {settings.eyebrow}</span>
@@ -274,12 +264,7 @@ export default function WelcomeHero({
           <p>{description}</p>
         </div>
       </div>
-      <div
-        className="market-welcome-action-track"
-        style={preview && !previewMobile && previewActionTrackSize
-          ? { width: `${previewActionTrackSize.width}px`, height: `${previewActionTrackSize.height}px` }
-          : undefined}
-      >
+      <div className="market-welcome-action-track">
         <div className="market-welcome-action market-welcome-sell-action">
           {preview
             ? <span className="button button-lime">{settings.sellLabel} <ArrowRight size={16} aria-hidden="true" /></span>
@@ -304,6 +289,28 @@ export default function WelcomeHero({
           </a>)}
       </div>
     </div>
+  </>;
+
+  const hero = <section
+    ref={heroRef}
+    className={`market-welcome-hero${slides.length > 0 ? " has-slides" : ""}${preview ? " is-preview" : ""}${previewMobile ? " is-preview-mobile" : ""}`}
+    data-height-mode={settings.heightMode}
+    data-transition={settings.transition}
+    aria-labelledby={preview ? undefined : "market-welcome-heading"}
+    style={previewHeroStyle}
+  >
+    {heroSlides}
+    {desktopLayoutSize && desktopLayoutSize.viewportWidth > 650 && !previewMobile
+      ? <div
+          className="market-welcome-stage"
+          style={{
+            width: `${desktopReferenceWidth}px`,
+            height: `${desktopLayoutSize.heroHeight / desktopLayoutSize.layoutScale}px`,
+            marginLeft: `${-desktopReferenceWidth / 2}px`,
+            transform: `scale(${desktopLayoutSize.layoutScale})`,
+          }}
+        >{heroContent}</div>
+      : heroContent}
     <div className={`market-welcome-status${marketHoursLoaded && !marketIsOpen ? " is-closed" : ""}`} role={preview ? undefined : "status"}>
       <span className="market-welcome-status-dot" />
       {preview ? "Market open now" : statusText}
@@ -323,12 +330,12 @@ export default function WelcomeHero({
     </div>}
   </section>;
 
-  if (preview && !previewMobile && previewActionTrackSize && previewActionTrackSize.viewportWidth > 650) {
+  if (preview && !previewMobile && desktopLayoutSize && desktopLayoutSize.viewportWidth > 650) {
     return <div
       className="market-welcome-preview-canvas"
       style={{
-        width: `${previewActionTrackSize.viewportWidth * previewActionTrackSize.scale}px`,
-        height: `${previewActionTrackSize.heroHeight * previewActionTrackSize.scale}px`,
+        width: `${desktopLayoutSize.viewportWidth * desktopLayoutSize.previewScale}px`,
+        height: `${desktopLayoutSize.heroHeight * desktopLayoutSize.previewScale}px`,
       }}
     >
       {hero}
