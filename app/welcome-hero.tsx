@@ -100,7 +100,11 @@ export default function WelcomeHero({
     "--welcome-font-weight": settings.fontWeight,
     "--welcome-eyebrow-font-weight": settings.eyebrowFontWeight,
     "--welcome-description-font-weight": settings.descriptionFontWeight,
-    "--welcome-secondary-links-font-weight": settings.secondaryLinksFontWeight,
+    "--welcome-secondary-links-font-weight": settings.secondaryLinksFontWeight === 600
+      ? 650
+      : settings.secondaryLinksFontWeight === 700
+        ? 800
+        : settings.secondaryLinksFontWeight,
     "--welcome-desktop-font-size": `${settings.desktopFontSize}px`,
     "--welcome-mobile-font-size": `${settings.mobileFontSize}px`,
     "--welcome-transition-duration": `${settings.transitionDurationMs}ms`,
